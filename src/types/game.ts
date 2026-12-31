@@ -19,6 +19,7 @@ export interface RoomSettings {
   guti3Variant: 'slide' | 'place_and_slide';
   guti16ForcedCapture: boolean;
   carromFlipView: boolean;
+  turnTimerEnabled: boolean;
   botDifficulty: BotDifficulty;
 }
 

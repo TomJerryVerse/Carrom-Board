@@ -346,6 +346,27 @@ export const LobbyPanel: React.FC<LobbyPanelProps> = ({
           </div>
         )}
 
+        <div className="flex items-center gap-2">
+          <span className="font-f4t text-xs font-semibold text-[#b4cabf]">Turn timer (30s):</span>
+          {isOwner ? (
+            <button
+              type="button"
+              onClick={() => onUpdateSettings({ turnTimerEnabled: !lobby.settings.turnTimerEnabled })}
+              className={`font-f4t min-h-[34px] px-3 rounded-lg text-xs font-bold border transition whitespace-nowrap cursor-pointer ${
+                lobby.settings.turnTimerEnabled
+                  ? 'bg-[#e8b838] text-[#161512] border-[#e8b838]'
+                  : 'bg-[#11352c] text-[#d6e4dc] border-[#265c4e]'
+              }`}
+            >
+              {lobby.settings.turnTimerEnabled ? 'On' : 'Off'}
+            </button>
+          ) : (
+            <span className="font-f4t text-xs font-bold text-[#f4f1e8]">
+              {lobby.settings.turnTimerEnabled ? 'On' : 'Off'}
+            </span>
+          )}
+        </div>
+
         {isOwner && (
           <div className="flex items-center gap-2">
             <span className="font-f4t text-xs font-semibold text-[#b4cabf]">Bot level:</span>

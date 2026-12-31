@@ -20,7 +20,7 @@ export const VARIANT_META: Record<
 > = {
   all: {
     name: 'Deshi Board Games',
-    heroTitle: 'Classic South Asian Board Games',
+    heroTitle: 'Deshi Board Games',
     description:
       'Play 3 Guti, 16 Guti, and Carrom Board live with friends or solo vs bots inside Free4Talk rooms.',
     repoSlug: 'deshi-board-games',

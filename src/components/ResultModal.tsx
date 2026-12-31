@@ -11,10 +11,28 @@ interface ResultModalProps {
   seats: [SeatInfo, SeatInfo];
   inFree4Talk: boolean;
   canRematch: boolean;
+  seriesScore?: [number, number];
   backLabel?: string;
   onRematch: () => void;
   onBackToLobby: () => void;
 }
+
+const CONFETTI_PIECES = [
+  { left: '8%', color: '#e8b838', drift: '18px', spin: '240deg', dur: '2.2s', delay: '0.02s', size: 8 },
+  { left: '16%', color: '#34c77b', drift: '-22px', spin: '-280deg', dur: '2.5s', delay: '0.1s', size: 7 },
+  { left: '24%', color: '#f4f1e8', drift: '14px', spin: '310deg', dur: '2.3s', delay: '0.05s', size: 6 },
+  { left: '33%', color: '#e0524e', drift: '-16px', spin: '-220deg', dur: '2.6s', delay: '0.14s', size: 8 },
+  { left: '42%', color: '#e8b838', drift: '20px', spin: '290deg', dur: '2.1s', delay: '0s', size: 7 },
+  { left: '51%', color: '#34c77b', drift: '-14px', spin: '-260deg', dur: '2.4s', delay: '0.08s', size: 8 },
+  { left: '60%', color: '#f4e4bd', drift: '22px', spin: '240deg', dur: '2.3s', delay: '0.12s', size: 6 },
+  { left: '69%', color: '#e8b838', drift: '-20px', spin: '-300deg', dur: '2.5s', delay: '0.04s', size: 8 },
+  { left: '78%', color: '#e0524e', drift: '16px', spin: '270deg', dur: '2.2s', delay: '0.15s', size: 7 },
+  { left: '86%', color: '#34c77b', drift: '-18px', spin: '-250deg', dur: '2.4s', delay: '0.06s', size: 7 },
+  { left: '92%', color: '#f4f1e8', drift: '-12px', spin: '220deg', dur: '2.3s', delay: '0.11s', size: 6 },
+  { left: '29%', color: '#e8b838', drift: '24px', spin: '320deg', dur: '2.7s', delay: '0.18s', size: 6 },
+  { left: '64%', color: '#34c77b', drift: '-24px', spin: '-310deg', dur: '2.6s', delay: '0.16s', size: 7 },
+  { left: '47%', color: '#f4f1e8', drift: '12px', spin: '260deg', dur: '2.5s', delay: '0.09s', size: 6 },
+];
 
 export const ResultModal: React.FC<ResultModalProps> = ({
   gameId,
@@ -23,6 +41,7 @@ export const ResultModal: React.FC<ResultModalProps> = ({
   seats,
   inFree4Talk,
   canRematch,
+  seriesScore,
   backLabel = 'Back to Lobby',
   onRematch,
   onBackToLobby,
@@ -31,14 +50,46 @@ export const ResultModal: React.FC<ResultModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 px-4 py-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/62 px-4 py-4 overflow-hidden modal-backdrop-in"
       role="dialog"
       aria-modal="true"
       aria-label="Match result"
     >
-      <div className="w-full max-w-[380px] max-h-[88dvh] overflow-y-auto nice-scroll rounded-2xl bg-[#11352c] border border-[#e8b838] p-5 text-center shadow-[0_24px_60px_rgba(0,0,0,0.6)] flex flex-col items-center gap-3 fade-in-slide">
-        <div className="w-12 h-12 rounded-full bg-[#e8b838] text-[#161512] flex items-center justify-center">
-          <Trophy className="w-6 h-6" />
+      {/* Subtle golden confetti burst on victory */}
+      {winner !== 'draw' && (
+        <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+          {CONFETTI_PIECES.map((c, idx) => (
+            <span
+              key={idx}
+              className="confetti-dot absolute -top-2 rounded-sm opacity-0"
+              style={
+                {
+                  left: c.left,
+                  width: `${c.size}px`,
+                  height: `${Math.round(c.size * 1.4)}px`,
+                  backgroundColor: c.color,
+                  '--drift-x': c.drift,
+                  '--spin': c.spin,
+                  '--dur': c.dur,
+                  '--delay': c.delay,
+                } as React.CSSProperties
+              }
+            />
+          ))}
+        </div>
+      )}
+
+      <div className="relative z-10 w-full max-w-[380px] max-h-[88dvh] overflow-y-auto nice-scroll rounded-2xl bg-[#11352c] border border-[#e8b838] p-5 text-center shadow-[0_24px_60px_rgba(0,0,0,0.6)] flex flex-col items-center gap-3 modal-card-in">
+        <div className="relative flex items-center justify-center w-14 h-14">
+          {winner !== 'draw' && (
+            <span
+              aria-hidden="true"
+              className="trophy-halo absolute inset-0 rounded-full border-2 border-[#e8b838]"
+            />
+          )}
+          <div className="relative w-12 h-12 rounded-full bg-[#e8b838] text-[#161512] flex items-center justify-center shadow-[0_4px_16px_rgba(232,184,56,0.4)]">
+            <Trophy className="w-6 h-6" />
+          </div>
         </div>
 
         <div className="font-f4t text-xs font-semibold text-[#b4cabf]">
@@ -87,6 +138,12 @@ export const ResultModal: React.FC<ResultModalProps> = ({
         <p className="font-f4t text-sm text-[#d6e4dc] max-w-[30ch]">
           {summaryText}
         </p>
+
+        {seriesScore && (seriesScore[0] > 0 || seriesScore[1] > 0) && (
+          <div className="font-f4t text-xs font-bold text-[#e8b838] bg-[#0b2720] border border-[#24594a] px-3 py-1 rounded-lg tabular-nums">
+            Series {seriesScore[0]} – {seriesScore[1]}
+          </div>
+        )}
 
         <div className="w-full flex flex-col sm:flex-row gap-2.5 pt-2">
           {canRematch && (

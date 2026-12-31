@@ -89,6 +89,128 @@ body,
   animation: fadeInSlide 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes captureRing {
+  0% {
+    opacity: 0.9;
+    transform: scale(0.72);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.45);
+  }
+}
+
+.capture-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: captureRing 460ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes winGlowPulse {
+  0%, 100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}
+
+.win-glow {
+  animation: winGlowPulse 1.1s ease-in-out infinite;
+}
+
+@keyframes modalBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.modal-backdrop-in {
+  animation: modalBackdropIn 320ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes modalCardIn {
+  from {
+    opacity: 0;
+    transform: translateY(22px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.modal-card-in {
+  animation: modalCardIn 420ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes trophyHalo {
+  0% {
+    opacity: 0.7;
+    transform: scale(0.95);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.75);
+  }
+}
+
+.trophy-halo {
+  animation: trophyHalo 1.5s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+@keyframes confettiFall {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -18px, 0) rotate(0deg);
+  }
+  12% {
+    opacity: 1;
+  }
+  88% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--drift-x, 18px), 86vh, 0) rotate(var(--spin, 260deg));
+  }
+}
+
+.confetti-dot {
+  animation: confettiFall var(--dur, 2.4s) cubic-bezier(0.22, 0.61, 0.36, 1) var(--delay, 0s) forwards;
+}
+
+@keyframes winSeatHighlight {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(232, 184, 56, 0.55);
+  }
+  50% {
+    box-shadow: 0 0 18px 2px rgba(232, 184, 56, 0.5);
+  }
+}
+
+.win-seat-highlight {
+  animation: winSeatHighlight 950ms ease-in-out infinite;
+}
+
+@keyframes boardEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.board-enter {
+  animation: boardEnter 320ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 /* Custom slim scrollbar for inner panels */
 .nice-scroll {
   scrollbar-width: thin;
@@ -174,7 +296,13 @@ input[type='range'].carrom-slider::-moz-range-thumb {
 
 @media (prefers-reduced-motion: reduce) {
   .banner-anim,
-  .fade-in-slide {
+  .fade-in-slide,
+  .modal-backdrop-in,
+  .modal-card-in,
+  .trophy-halo,
+  .confetti-dot,
+  .win-seat-highlight,
+  .board-enter {
     animation: none !important;
   }
 }

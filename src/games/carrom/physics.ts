@@ -156,7 +156,13 @@ export interface ShotTelemetry {
 export interface SimStepCallbacks {
   onCoinHit?: (intensity: number) => void;
   onWallHit?: (intensity: number) => void;
-  onPocket?: (color: CarromCoin['color'] | 'striker') => void;
+  onPocket?: (
+    color: CarromCoin['color'] | 'striker',
+    x: number,
+    y: number,
+    pocketX: number,
+    pocketY: number
+  ) => void;
 }
 
 function resolveCircleCollision(
@@ -219,7 +225,7 @@ export function stepCarromPhysics(
   const dt = Math.min(0.032, Math.max(0.001, dtRaw));
   const substeps = 6;
   const subDt = dt / substeps;
-  const frictionPerSec = 0.24; // Remaining speed fraction after 1s
+  const frictionPerSec = 0.29; // Silkier talcum-powdered birch glide
   const dampFactor = Math.pow(frictionPerSec, subDt);
 
   const striker = state.striker;
@@ -270,9 +276,9 @@ export function stepCarromPhysics(
       }
     };
 
-    if (!striker.pocketed) handleWall(striker, STRIKER_R, 0.72);
+    if (!striker.pocketed) handleWall(striker, STRIKER_R, 0.76);
     for (const c of coins) {
-      if (!c.pocketed) handleWall(c, COIN_R, 0.74);
+      if (!c.pocketed) handleWall(c, COIN_R, 0.76);
     }
 
     // Striker <-> Coins
@@ -286,7 +292,7 @@ export function stepCarromPhysics(
           COIN_R,
           STRIKER_MASS,
           COIN_MASS,
-          0.88
+          0.90
         );
         if (hit > 0.06) {
           telemetry.hadCollision = true;
@@ -310,7 +316,7 @@ export function stepCarromPhysics(
           COIN_R,
           COIN_MASS,
           COIN_MASS,
-          0.86
+          0.88
         );
         if (hit > 0.06) {
           telemetry.hadCollision = true;
@@ -327,11 +333,13 @@ export function stepCarromPhysics(
         const dy = striker.y - p.y;
         const captureR = POCKET_R + 1.5;
         if (dx * dx + dy * dy <= captureR * captureR) {
+          const sx = striker.x;
+          const sy = striker.y;
           striker.pocketed = true;
           striker.vx = 0;
           striker.vy = 0;
           telemetry.pocketedStriker = true;
-          callbacks?.onPocket?.('striker');
+          callbacks?.onPocket?.('striker', sx, sy, p.x, p.y);
           break;
         }
       }
@@ -344,12 +352,14 @@ export function stepCarromPhysics(
         const dy = c.y - p.y;
         const captureR = POCKET_R + 3.5;
         if (dx * dx + dy * dy <= captureR * captureR) {
+          const cx = c.x;
+          const cy = c.y;
           c.pocketed = true;
           c.vx = 0;
           c.vy = 0;
           telemetry.pocketedIds.push(c.id);
           if (c.color === 'queen') telemetry.pocketedQueen = true;
-          callbacks?.onPocket?.(c.color);
+          callbacks?.onPocket?.(c.color, cx, cy, p.x, p.y);
           break;
         }
       }
@@ -361,7 +371,7 @@ export function stepCarromPhysics(
       body.vy *= dampFactor;
       const spd = Math.hypot(body.vx, body.vy);
       if (spd > 0) {
-        const drag = 135 * subDt;
+        const drag = 112 * subDt;
         if (spd <= drag) {
           body.vx = 0;
           body.vy = 0;
