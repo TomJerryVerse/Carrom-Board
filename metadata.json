@@ -1,0 +1,6 @@
+{
+  "name": "Deshi Board Games",
+  "description": "Play 3 Guti, 16 Guti, and Carrom Board live with friends or solo vs bots inside Free4Talk rooms.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
