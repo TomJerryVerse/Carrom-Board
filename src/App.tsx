@@ -622,6 +622,7 @@ export default function App() {
           return;
         }
         if (payload.type === 'REQ_CARROM_SHOT' && curLobby.gameId === 'carrom') {
+          if (curLobby.screen !== 'PLAYING') return;
           launchCarromShot(
             payload.sx,
             payload.sy,
@@ -736,8 +737,20 @@ export default function App() {
       }
 
       if (payload.type === 'CARROM_SHOT') {
+        // Ignore stale or already-resolved shots so a late packet never re-locks the Guest
+        if (
+          payload.shotId < carromRef.current.shotId ||
+          (payload.shotId === carromRef.current.shotId && carromRef.current.phase !== 'moving')
+        ) {
+          return;
+        }
         setCarromStrikerPreview(null);
-        const movingState: CarromState = { ...carromRef.current, phase: 'moving', shotId: payload.shotId };
+        const movingState: CarromState = {
+          ...carromRef.current,
+          turn: payload.turn,
+          phase: 'moving',
+          shotId: payload.shotId,
+        };
         carromRef.current = movingState;
         setCarromState(movingState);
         setCarromPendingShot({
@@ -804,6 +817,30 @@ export default function App() {
 
     return () => window.clearInterval(retry);
   }, [inFree4Talk, meId, isRoomOwner, currentOwnerId, lobby.active]);
+
+  // Self-heal Guest if Carrom stays in 'moving' after local animation ends (dropped CARROM_SYNC)
+  useEffect(() => {
+    if (!inFree4Talk || isRoomOwner || playMode !== 'friends') return;
+    if (lobby.screen !== 'PLAYING' || lobby.gameId !== 'carrom') return;
+    if (carromState.phase !== 'moving' || carromPendingShot !== null) return;
+    if (!currentOwnerId) return;
+
+    const timer = window.setTimeout(() => {
+      if (carromRef.current.phase === 'moving') {
+        f4tSdk.sendTo(currentOwnerId, { type: 'REQ_SYNC' }, 'TCP');
+      }
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [
+    inFree4Talk,
+    isRoomOwner,
+    playMode,
+    lobby.screen,
+    lobby.gameId,
+    carromState.phase,
+    carromPendingShot,
+    currentOwnerId,
+  ]);
 
   // Clean up disconnected participants from lobby if Owner
   useEffect(() => {
@@ -1508,79 +1545,244 @@ export default function App() {
     );
   }
 
+  const matchHud =
+    effectiveScreen === 'PLAYING' ? (
+      <div className="flex items-center justify-center gap-1 sm:gap-1.5 min-w-0">
+        {/* Seat 0 slim pill */}
+        <div
+          className={`h-7 sm:h-[30px] rounded-full pl-0.5 pr-2 border flex items-center gap-1 transition shrink-0 ${
+            activeWinner === 0
+              ? 'bg-[#1f5343] border-[#e8b838] win-seat-highlight'
+              : currentTurnSlot === 0 && activeWinner === null
+              ? 'bg-[#17473a] border-[#e8b838] shadow-[0_0_8px_rgba(232,184,56,0.22)]'
+              : 'bg-[#0f2f27] border-[#1f4f42]'
+          }`}
+        >
+          <F4TAvatar
+            userId={lobby.seats[0].userId}
+            isBot={lobby.seats[0].kind === 'bot'}
+            inFree4Talk={inFree4Talk && playMode === 'friends'}
+            sizeClass="w-5 h-5 sm:w-6 sm:h-6"
+          />
+          <F4TName
+            userId={lobby.seats[0].userId}
+            fallbackLabel={getFallbackSeatName(0)}
+            isBot={lobby.seats[0].kind === 'bot'}
+            inFree4Talk={inFree4Talk && playMode === 'friends'}
+            widthClass="w-[52px] sm:w-[68px]"
+            fontSize="11px"
+            fontWeight="700"
+            lineHeight="14px"
+            color="#F4F1E8"
+            textAlign="left"
+          />
+          {activeGameId !== 'guti3' && (
+            <span className="text-[10px] font-bold text-[#9fc0b2] tabular-nums shrink-0">
+              {activeGameId === 'guti16'
+                ? guti16State.counts[0]
+                : `${carromState.pocketedWhite}/9`}
+            </span>
+          )}
+          <span
+            className="w-2 h-2 rounded-full bg-[#f4e4bd] border border-[#8b6b23] shrink-0"
+            aria-hidden="true"
+          />
+        </div>
+
+        {/* Center score, optional Carrom Q badge & tiny quick icons */}
+        <div className="flex items-center gap-1 shrink-0 px-0.5">
+          <span
+            className="text-[11px] sm:text-xs font-bold text-[#e8b838] tabular-nums whitespace-nowrap px-0.5"
+            title="Series score"
+          >
+            {seriesWins[0]}–{seriesWins[1]}
+          </span>
+          {turnTimerRunning && (
+            <span
+              className={`text-[10px] font-bold tabular-nums ${
+                turnSecondsLeft <= 8 ? 'text-[#f87171]' : 'text-[#e8b838]'
+              }`}
+            >
+              {turnSecondsLeft}s
+            </span>
+          )}
+          {activeGameId === 'carrom' && (
+            <span
+              title={
+                carromState.queenStatus === 'on_board'
+                  ? 'Queen on board'
+                  : carromState.queenStatus === 'pending_0'
+                  ? 'Cover Queen (Seat 1)'
+                  : carromState.queenStatus === 'pending_1'
+                  ? 'Cover Queen (Seat 2)'
+                  : carromState.queenStatus === 'covered_0'
+                  ? 'Queen covered by Seat 1'
+                  : 'Queen covered by Seat 2'
+              }
+              className={`inline-flex items-center gap-0.5 h-5 px-1 rounded border text-[9px] font-bold leading-none shrink-0 ${
+                carromState.queenStatus.startsWith('pending')
+                  ? 'bg-[#3d1f14] border-[#e8b838] text-[#fde047]'
+                  : carromState.queenStatus.startsWith('covered')
+                  ? 'bg-[#1f3d2f] border-[#34c77b] text-[#bbf7d0]'
+                  : 'bg-[#11352c] border-[#23594a] text-[#fca5a5]'
+              }`}
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-[#e11d48] shrink-0" aria-hidden="true" />
+              Q
+            </span>
+          )}
+          {(playMode === 'solo' || playMode === 'local') && activeGameId !== 'carrom' && (
+            <button
+              type="button"
+              disabled={undoCount === 0 || activeWinner !== null}
+              onClick={handleUndo}
+              title="Undo move"
+              className="w-6 h-6 rounded-md bg-[#11352c] border border-[#23594a] text-[#d6e4dc] hover:text-[#e8b838] hover:border-[#e8b838] disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center transition cursor-pointer"
+              aria-label="Undo move"
+            >
+              <Undo2 className="w-3 h-3" />
+            </button>
+          )}
+          {isHost && (
+            <button
+              type="button"
+              onClick={handleRematch}
+              title="Restart match"
+              className="w-6 h-6 rounded-md bg-[#11352c] border border-[#23594a] text-[#d6e4dc] hover:text-[#e8b838] hover:border-[#e8b838] flex items-center justify-center transition cursor-pointer"
+              aria-label="Restart match"
+            >
+              <RotateCcw className="w-3 h-3" />
+            </button>
+          )}
+        </div>
+
+        {/* Seat 1 slim pill */}
+        <div
+          className={`h-7 sm:h-[30px] rounded-full pl-2 pr-0.5 border flex items-center gap-1 transition shrink-0 ${
+            activeWinner === 1
+              ? 'bg-[#1f5343] border-[#e8b838] win-seat-highlight'
+              : currentTurnSlot === 1 && activeWinner === null
+              ? 'bg-[#17473a] border-[#e8b838] shadow-[0_0_8px_rgba(232,184,56,0.22)]'
+              : 'bg-[#0f2f27] border-[#1f4f42]'
+          }`}
+        >
+          <span
+            className={`w-2 h-2 rounded-full shrink-0 border ${
+              activeGameId === 'carrom'
+                ? 'bg-[#25262a] border-[#9ca3af]'
+                : 'bg-[#c93531] border-[#fca5a5]'
+            }`}
+            aria-hidden="true"
+          />
+          {activeGameId !== 'guti3' && (
+            <span className="text-[10px] font-bold text-[#9fc0b2] tabular-nums shrink-0">
+              {activeGameId === 'guti16'
+                ? guti16State.counts[1]
+                : `${carromState.pocketedBlack}/9`}
+            </span>
+          )}
+          <F4TName
+            userId={lobby.seats[1].userId}
+            fallbackLabel={getFallbackSeatName(1)}
+            isBot={lobby.seats[1].kind === 'bot'}
+            inFree4Talk={inFree4Talk && playMode === 'friends'}
+            widthClass="w-[52px] sm:w-[68px]"
+            fontSize="11px"
+            fontWeight="700"
+            lineHeight="14px"
+            color="#F4F1E8"
+            textAlign="right"
+          />
+          <F4TAvatar
+            userId={lobby.seats[1].userId}
+            isBot={lobby.seats[1].kind === 'bot'}
+            inFree4Talk={inFree4Talk && playMode === 'friends'}
+            sizeClass="w-5 h-5 sm:w-6 sm:h-6"
+          />
+        </div>
+      </div>
+    ) : null;
+
   return (
     <div className="app-root font-f4t">
-      {/* Top Bar (strict single row, clean 3 zones) */}
-      <header className="compact-header shrink-0 flex items-center justify-between gap-4 px-3 sm:px-5 py-2.5 border-b border-[#1c4a3e] bg-[#081f1a]/90">
-        <div className="flex items-center gap-2 min-w-0">
+      {/* Ultra-Compact Single-Row Top Bar (~40px) */}
+      <header className="compact-header shrink-0 flex items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-3 py-1 border-b border-[#1c4a3e] bg-[#081f1a]/92">
+        <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 shrink-0">
           {effectiveScreen !== 'TITLE' && (
             <button
               type="button"
               onClick={effectiveScreen === 'PLAYING' ? handleBackToLobby : handleLeaveRoom}
-              className="min-w-[40px] min-h-[40px] -ml-1 rounded-lg text-[#cfe0d7] hover:bg-[#133a30] hover:text-[#f4f1e8] flex items-center justify-center shrink-0 cursor-pointer"
+              className="w-7 h-7 rounded-md text-[#cfe0d7] hover:bg-[#133a30] hover:text-[#f4f1e8] flex items-center justify-center shrink-0 cursor-pointer"
               aria-label={effectiveScreen === 'PLAYING' ? 'Back to lobby' : 'Back to home'}
             >
-              <ArrowLeft className="w-5 h-5" />
+              <ArrowLeft className="w-4 h-4" />
             </button>
           )}
           {IS_SINGLE_GAME && (
             <img
               src="./logo.png"
               alt={`${CURRENT_VARIANT.name} logo`}
-              width={28}
-              height={28}
+              width={20}
+              height={20}
               referrerPolicy="no-referrer"
-              className="w-7 h-7 rounded-full object-contain shrink-0"
+              className="w-5 h-5 rounded-full object-contain shrink-0"
             />
           )}
-          <span className="text-[16px] sm:text-[18px] font-bold tracking-tight text-[#f4f1e8] whitespace-nowrap shrink-0">
+          <span
+            className={`text-[13px] sm:text-[14px] font-bold tracking-tight text-[#f4f1e8] whitespace-nowrap shrink-0 ${
+              effectiveScreen === 'PLAYING' ? 'hidden md:inline' : 'inline'
+            }`}
+          >
             {CURRENT_VARIANT.name}
           </span>
         </div>
 
-        <nav className="hidden sm:flex items-center gap-5 text-sm font-medium text-[#b4cabf]">
-          {effectiveScreen === 'PLAYING' && (
-            <span className="text-[#d6e4dc] font-semibold whitespace-nowrap">
-              {GAME_META[activeGameId].title}
-              <span aria-hidden="true" className="mx-2 text-[#4a806f]">·</span>
-              {playMode === 'solo'
-                ? 'Solo vs Bot'
-                : playMode === 'local'
-                ? 'Local 2P'
-                : 'Friends Room'}
-            </span>
-          )}
-        </nav>
+        {/* Center inline HUD on desktop/tablet during active match */}
+        {effectiveScreen === 'PLAYING' && (
+          <div className="hidden sm:flex items-center justify-center flex-1 min-w-0">
+            {matchHud}
+          </div>
+        )}
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
             onClick={() => setThemeOpen(true)}
-            className="min-h-[40px] px-2.5 sm:px-3 rounded-lg bg-[#11352c] border border-[#215245] text-[#d6e4dc] hover:text-[#e8b838] hover:border-[#e8b838] text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer"
+            className={`h-7 rounded-md bg-[#11352c] border border-[#215245] text-[#d6e4dc] hover:text-[#e8b838] hover:border-[#e8b838] text-[11px] font-semibold whitespace-nowrap inline-flex items-center justify-center gap-1 cursor-pointer ${
+              effectiveScreen === 'PLAYING' ? 'w-7 px-0' : 'px-2'
+            }`}
             aria-label="Choose board and piece design"
             title="Board & Guti styles"
           >
-            <Palette className="w-4 h-4" />
-            <span className="hidden sm:inline">Style</span>
+            <Palette className="w-3.5 h-3.5" />
+            {effectiveScreen !== 'PLAYING' && (
+              <span className="hidden sm:inline">Style</span>
+            )}
           </button>
           <button
             type="button"
             onClick={() =>
               setRulesOpenFor(effectiveScreen === 'TITLE' ? selectedTitleGame : activeGameId)
             }
-            className="min-h-[40px] px-2.5 sm:px-3 rounded-lg bg-[#11352c] border border-[#215245] text-[#d6e4dc] hover:text-[#f4f1e8] hover:bg-[#18463a] text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer"
+            className={`h-7 rounded-md bg-[#11352c] border border-[#215245] text-[#d6e4dc] hover:text-[#f4f1e8] hover:bg-[#18463a] text-[11px] font-semibold whitespace-nowrap inline-flex items-center justify-center gap-1 cursor-pointer ${
+              effectiveScreen === 'PLAYING' ? 'w-7 px-0' : 'px-2'
+            }`}
             aria-label="Open game rules"
+            title="Rules"
           >
-            <BookOpen className="w-4 h-4" />
-            <span className="hidden sm:inline">Rules</span>
+            <BookOpen className="w-3.5 h-3.5" />
+            {effectiveScreen !== 'PLAYING' && (
+              <span className="hidden sm:inline">Rules</span>
+            )}
           </button>
           <button
             type="button"
             onClick={() => setMuted(sound.toggleMute())}
-            className="min-w-[40px] min-h-[40px] rounded-lg bg-[#11352c] border border-[#215245] text-[#d6e4dc] hover:text-[#f4f1e8] hover:bg-[#18463a] flex items-center justify-center cursor-pointer"
+            className="w-7 h-7 rounded-md bg-[#11352c] border border-[#215245] text-[#d6e4dc] hover:text-[#f4f1e8] hover:bg-[#18463a] flex items-center justify-center cursor-pointer"
             aria-label={muted ? 'Unmute sound' : 'Mute sound'}
+            title={muted ? 'Unmute' : 'Mute'}
           >
-            {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+            {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
           </button>
         </div>
       </header>
@@ -1642,22 +1844,14 @@ export default function App() {
       {effectiveScreen === 'TITLE' && (
         <main className="flex-1 min-h-0 overflow-y-auto nice-scroll px-3 sm:px-6 py-5 sm:py-8 flex flex-col items-center justify-center">
           <div className="w-full max-w-[840px] flex flex-col gap-5 sm:gap-6">
-            {/* Clean minimal hero */}
-            <div className="text-center flex flex-col items-center gap-2">
-              {IS_SINGLE_GAME && (
-                <img
-                  src="./logo.png"
-                  alt={`${CURRENT_VARIANT.name} logo`}
-                  width={88}
-                  height={88}
-                  referrerPolicy="no-referrer"
-                  className="w-20 h-20 sm:w-24 sm:h-24 object-contain drop-shadow-[0_10px_24px_rgba(0,0,0,0.45)]"
-                />
-              )}
-              <h1 className="text-[clamp(1.65rem,3.6vw,2.35rem)] font-bold tracking-tight leading-tight text-[#f4f1e8]">
-                {CURRENT_VARIANT.heroTitle}
-              </h1>
-            </div>
+            {/* Clean minimal hero (shown only in the multi-game bundle) */}
+            {!IS_SINGLE_GAME && (
+              <div className="text-center flex flex-col items-center gap-2">
+                <h1 className="text-[clamp(1.65rem,3.6vw,2.35rem)] font-bold tracking-tight leading-tight text-[#f4f1e8]">
+                  {CURRENT_VARIANT.heroTitle}
+                </h1>
+              </div>
+            )}
 
             {/* Guest waiting / live lobby card inside Free4Talk */}
             {inFree4Talk && !isRoomOwner ? (
@@ -1735,149 +1929,194 @@ export default function App() {
             ) : (
               /* Owner (in Free4Talk) OR Standalone mode */
               <>
-                <div className="flex flex-wrap items-center justify-center gap-3">
-                  {/* Mode segmented tabs for Room Owner inside Free4Talk */}
-                  {inFree4Talk && isRoomOwner && (
-                    <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#081f19] border border-[#1f4d41]">
-                      <button
-                        type="button"
-                        onClick={() => setOwnerTab('friends')}
-                        className={`min-h-[38px] px-4 rounded-lg text-sm font-bold transition whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer ${
-                          ownerTab === 'friends'
-                            ? 'bg-[#e8b838] text-[#161512]'
-                            : 'text-[#b4cabf] hover:text-[#f4f1e8]'
-                        }`}
-                      >
-                        <Users className="w-4 h-4" />
-                        Friends
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setOwnerTab('solo')}
-                        className={`min-h-[38px] px-4 rounded-lg text-sm font-bold transition whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer ${
-                          ownerTab === 'solo'
-                            ? 'bg-[#e8b838] text-[#161512]'
-                            : 'text-[#b4cabf] hover:text-[#f4f1e8]'
-                        }`}
-                      >
-                        <Bot className="w-4 h-4" />
-                        Solo
-                      </button>
-                    </div>
-                  )}
+                {(() => {
+                  const hasModeTabs = inFree4Talk && isRoomOwner;
+                  const hasBotPicker = !inFree4Talk || ownerTab === 'solo';
+                  if (!hasModeTabs && !hasBotPicker) return null;
 
-                  {/* Compact Bot difficulty selector */}
-                  {(!inFree4Talk || ownerTab === 'solo') && (
-                    <div className="inline-flex items-center gap-1.5 text-xs">
-                      <span className="text-[#b4cabf] font-semibold">Bot</span>
-                      <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-[#081f19] border border-[#1f4d41]">
-                        {(['easy', 'medium', 'hard'] as BotDifficulty[]).map((lvl) => (
+                  const controlsContent = (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className={
+                        IS_SINGLE_GAME
+                          ? 'w-full rounded-xl bg-[#0b2720] border border-[#1f4d41] p-2.5 flex flex-col items-center gap-2'
+                          : 'mx-auto rounded-2xl bg-[#11352c] border border-[#205245] p-2 sm:px-3.5 sm:py-2 shadow-[0_8px_22px_rgba(0,0,0,0.28)] flex flex-wrap items-center justify-center gap-2.5'
+                      }
+                    >
+                      {hasModeTabs && (
+                        <div
+                          className={`inline-flex items-center gap-1 p-1 rounded-xl bg-[#081f19] border border-[#1f4d41] ${
+                            IS_SINGLE_GAME ? 'w-full' : ''
+                          }`}
+                        >
                           <button
-                            key={lvl}
                             type="button"
-                            onClick={() => setSoloDifficulty(lvl)}
-                            className={`min-h-[34px] px-3 rounded-md font-bold capitalize transition whitespace-nowrap cursor-pointer ${
-                              soloDifficulty === lvl
-                                ? 'bg-[#34c77b] text-[#071f1a]'
+                            onClick={() => setOwnerTab('friends')}
+                            className={`min-h-[36px] px-3.5 rounded-lg text-xs sm:text-sm font-bold transition whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                              IS_SINGLE_GAME ? 'flex-1' : ''
+                            } ${
+                              ownerTab === 'friends'
+                                ? 'bg-[#e8b838] text-[#161512]'
                                 : 'text-[#b4cabf] hover:text-[#f4f1e8]'
                             }`}
                           >
-                            {lvl}
+                            <Users className="w-3.5 h-3.5" />
+                            Friends
                           </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* Clean Game Card(s) */}
-                <div
-                  className={
-                    IS_SINGLE_GAME
-                      ? 'w-full max-w-[360px] mx-auto grid grid-cols-1 gap-4'
-                      : 'grid grid-cols-1 sm:grid-cols-3 gap-4 items-stretch'
-                  }
-                >
-                  {GAME_ORDER.map((id) => {
-                    const meta = GAME_META[id];
-                    const selected = selectedTitleGame === id;
-                    return (
-                      <article
-                        key={id}
-                        onClick={() => setSelectedTitleGame(id)}
-                        className={`rounded-2xl bg-[#11352c] border p-5 transition flex flex-col items-center text-center gap-4 cursor-pointer ${
-                          selected
-                            ? 'border-[#e8b838] shadow-[0_12px_30px_rgba(0,0,0,0.34)]'
-                            : 'border-[#205245] hover:border-[#307462]'
-                        }`}
-                      >
-                        <img
-                          src={GAME_LOGO_SRC[id]}
-                          alt={`${meta.title} logo`}
-                          width={108}
-                          height={108}
-                          referrerPolicy="no-referrer"
-                          className="w-24 h-24 sm:w-28 sm:h-28 object-contain drop-shadow-[0_10px_22px_rgba(0,0,0,0.42)]"
-                        />
-
-                        <h2 className="text-xl font-bold text-[#f4f1e8] tracking-tight">
-                          {meta.title}
-                        </h2>
-
-                        <div className="w-full mt-auto flex flex-col gap-2">
-                          {inFree4Talk && isRoomOwner ? (
-                            ownerTab === 'friends' ? (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleCreateFriendsRoom(id);
-                                }}
-                                className="w-full min-h-[44px] px-4 rounded-xl bg-[#e8b838] text-[#161512] font-bold text-sm hover:brightness-105 transition whitespace-nowrap cursor-pointer"
-                              >
-                                + Create Room
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleStartSolo(id);
-                                }}
-                                className="w-full min-h-[44px] px-4 rounded-xl bg-[#e8b838] text-[#161512] font-bold text-sm hover:brightness-105 transition whitespace-nowrap cursor-pointer"
-                              >
-                                Play vs Bot
-                              </button>
-                            )
-                          ) : (
-                            <div className="flex gap-2">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleStartSolo(id);
-                                }}
-                                className="flex-1 min-h-[44px] px-3 rounded-xl bg-[#e8b838] text-[#161512] font-bold text-xs sm:text-sm hover:brightness-105 transition whitespace-nowrap cursor-pointer"
-                              >
-                                vs Bot
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleStartLocal2P(id);
-                                }}
-                                className="flex-1 min-h-[44px] px-3 rounded-xl bg-[#17463a] border border-[#2b6b5a] text-[#f4f1e8] font-semibold text-xs sm:text-sm hover:bg-[#1f594a] transition whitespace-nowrap cursor-pointer"
-                              >
-                                Local 2P
-                              </button>
-                            </div>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => setOwnerTab('solo')}
+                            className={`min-h-[36px] px-3.5 rounded-lg text-xs sm:text-sm font-bold transition whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                              IS_SINGLE_GAME ? 'flex-1' : ''
+                            } ${
+                              ownerTab === 'solo'
+                                ? 'bg-[#e8b838] text-[#161512]'
+                                : 'text-[#b4cabf] hover:text-[#f4f1e8]'
+                            }`}
+                          >
+                            <Bot className="w-3.5 h-3.5" />
+                            Solo
+                          </button>
                         </div>
-                      </article>
-                    );
-                  })}
-                </div>
+                      )}
+
+                      {hasModeTabs && hasBotPicker && !IS_SINGLE_GAME && (
+                        <span className="hidden sm:block w-px h-6 bg-[#24594a]" aria-hidden="true" />
+                      )}
+
+                      {hasBotPicker && (
+                        <div
+                          className={`inline-flex items-center gap-2 text-xs ${
+                            IS_SINGLE_GAME ? 'w-full justify-between' : ''
+                          }`}
+                        >
+                          <span className="text-[#b4cabf] font-semibold pl-1">Bot</span>
+                          <div
+                            className={`inline-flex items-center gap-1 p-0.5 rounded-lg bg-[#081f19] border border-[#1f4d41] ${
+                              IS_SINGLE_GAME ? 'flex-1' : ''
+                            }`}
+                          >
+                            {(['easy', 'medium', 'hard'] as BotDifficulty[]).map((lvl) => (
+                              <button
+                                key={lvl}
+                                type="button"
+                                onClick={() => setSoloDifficulty(lvl)}
+                                className={`min-h-[32px] px-2.5 sm:px-3 rounded-md font-bold capitalize transition whitespace-nowrap cursor-pointer ${
+                                  IS_SINGLE_GAME ? 'flex-1' : ''
+                                } ${
+                                  soloDifficulty === lvl
+                                    ? 'bg-[#34c77b] text-[#071f1a]'
+                                    : 'text-[#b4cabf] hover:text-[#f4f1e8]'
+                                }`}
+                              >
+                                {lvl}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+
+                  return (
+                    <>
+                      {!IS_SINGLE_GAME && (
+                        <div className="flex justify-center w-full">{controlsContent}</div>
+                      )}
+
+                      {/* Clean Game Card(s) */}
+                      <div
+                        className={
+                          IS_SINGLE_GAME
+                            ? 'w-full max-w-[360px] mx-auto grid grid-cols-1 gap-4'
+                            : 'grid grid-cols-1 sm:grid-cols-3 gap-4 items-stretch'
+                        }
+                      >
+                        {GAME_ORDER.map((id) => {
+                          const meta = GAME_META[id];
+                          const selected = selectedTitleGame === id;
+                          return (
+                            <article
+                              key={id}
+                              onClick={() => setSelectedTitleGame(id)}
+                              className={`rounded-2xl bg-[#11352c] border p-5 transition flex flex-col items-center text-center gap-4 cursor-pointer ${
+                                selected
+                                  ? 'border-[#e8b838] shadow-[0_12px_30px_rgba(0,0,0,0.34)]'
+                                  : 'border-[#205245] hover:border-[#307462]'
+                              }`}
+                            >
+                              <img
+                                src={GAME_LOGO_SRC[id]}
+                                alt={`${meta.title} logo`}
+                                width={108}
+                                height={108}
+                                referrerPolicy="no-referrer"
+                                className="w-24 h-24 sm:w-28 sm:h-28 object-contain drop-shadow-[0_10px_22px_rgba(0,0,0,0.42)]"
+                              />
+
+                              <h2 className="text-xl font-bold text-[#f4f1e8] tracking-tight">
+                                {meta.title}
+                              </h2>
+
+                              {IS_SINGLE_GAME && controlsContent}
+
+                              <div className="w-full mt-auto flex flex-col gap-2">
+                                {inFree4Talk && isRoomOwner ? (
+                                  ownerTab === 'friends' ? (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleCreateFriendsRoom(id);
+                                      }}
+                                      className="w-full min-h-[44px] px-4 rounded-xl bg-[#e8b838] text-[#161512] font-bold text-sm hover:brightness-105 transition whitespace-nowrap cursor-pointer"
+                                    >
+                                      + Create Room
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleStartSolo(id);
+                                      }}
+                                      className="w-full min-h-[44px] px-4 rounded-xl bg-[#e8b838] text-[#161512] font-bold text-sm hover:brightness-105 transition whitespace-nowrap cursor-pointer"
+                                    >
+                                      Play vs Bot
+                                    </button>
+                                  )
+                                ) : (
+                                  <div className="flex gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleStartSolo(id);
+                                      }}
+                                      className="flex-1 min-h-[44px] px-3 rounded-xl bg-[#e8b838] text-[#161512] font-bold text-xs sm:text-sm hover:brightness-105 transition whitespace-nowrap cursor-pointer"
+                                    >
+                                      vs Bot
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleStartLocal2P(id);
+                                      }}
+                                      className="flex-1 min-h-[44px] px-3 rounded-xl bg-[#17463a] border border-[#2b6b5a] text-[#f4f1e8] font-semibold text-xs sm:text-sm hover:bg-[#1f594a] transition whitespace-nowrap cursor-pointer"
+                                    >
+                                      Local 2P
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            </article>
+                          );
+                        })}
+                      </div>
+                    </>
+                  );
+                })()}
               </>
             )}
           </div>
@@ -1906,188 +2145,32 @@ export default function App() {
 
       {/* ─── ACTIVE GAME TABLE ───────────────────────────────────────────── */}
       {effectiveScreen === 'PLAYING' && (
-        <main className="compact-game-pad flex-1 min-h-0 px-2.5 sm:px-5 py-2 sm:py-3 flex flex-col items-center gap-2 overflow-hidden">
-          {/* Compact Two-Seat Turn Bar */}
-          <div className="compact-seat-bar w-full max-w-[680px] shrink-0 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:gap-3">
-            {/* Seat 0 */}
-            <div
-              className={`min-w-0 rounded-xl px-2.5 sm:px-3 py-1.5 sm:py-2 border flex items-center gap-2 transition ${
-                activeWinner === 0
-                  ? 'bg-[#1f5343] border-[#e8b838] win-seat-highlight'
-                  : currentTurnSlot === 0 && activeWinner === null
-                  ? 'bg-[#17473a] border-[#e8b838]'
-                  : 'bg-[#0f2f27] border-[#1f4f42]'
-              }`}
-            >
-              <F4TAvatar
-                userId={lobby.seats[0].userId}
-                isBot={lobby.seats[0].kind === 'bot'}
-                inFree4Talk={inFree4Talk && playMode === 'friends'}
-                sizeClass="w-7 h-7 sm:w-8 sm:h-8"
-              />
-              <div className="min-w-0 flex-1">
-                <F4TName
-                  userId={lobby.seats[0].userId}
-                  fallbackLabel={getFallbackSeatName(0)}
-                  isBot={lobby.seats[0].kind === 'bot'}
-                  inFree4Talk={inFree4Talk && playMode === 'friends'}
-                  widthClass="w-full"
-                  fontSize="13px"
-                  fontWeight="700"
-                  lineHeight="18px"
-                  color="#F4F1E8"
-                  textAlign="left"
-                />
-                <div className="text-[11px] text-[#b4cabf] tabular-nums truncate">
-                  {activeGameId === 'guti3'
-                    ? 'Ivory'
-                    : activeGameId === 'guti16'
-                    ? `Ivory · ${guti16State.counts[0]} left`
-                    : `White · ${carromState.pocketedWhite}/9`}
-                </div>
-              </div>
-              <span
-                className="w-3 h-3 rounded-full bg-[#f4e4bd] border border-[#8b6b23] shrink-0"
-                aria-hidden="true"
-              />
-            </div>
-
-            {/* Center Series Score & Quick Controls */}
-            <div className="flex flex-col items-center justify-center gap-1 shrink-0 min-w-[68px]">
-              <div
-                className="text-[13px] font-bold text-[#e8b838] tabular-nums leading-none"
-                title="Series score"
-              >
-                {seriesWins[0]} – {seriesWins[1]}
-              </div>
-              <div className="flex items-center gap-1">
-                {(playMode === 'solo' || playMode === 'local') && activeGameId !== 'carrom' && (
-                  <button
-                    type="button"
-                    disabled={undoCount === 0 || activeWinner !== null}
-                    onClick={handleUndo}
-                    title="Undo move"
-                    className="w-7 h-7 rounded-lg bg-[#11352c] border border-[#23594a] text-[#d6e4dc] hover:text-[#e8b838] hover:border-[#e8b838] disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center transition cursor-pointer"
-                    aria-label="Undo move"
-                  >
-                    <Undo2 className="w-3.5 h-3.5" />
-                  </button>
-                )}
-                {isHost && (
-                  <button
-                    type="button"
-                    onClick={handleRematch}
-                    title="Restart match"
-                    className="w-7 h-7 rounded-lg bg-[#11352c] border border-[#23594a] text-[#d6e4dc] hover:text-[#e8b838] hover:border-[#e8b838] flex items-center justify-center transition cursor-pointer"
-                    aria-label="Restart match"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Seat 1 */}
-            <div
-              className={`min-w-0 rounded-xl px-2.5 sm:px-3 py-1.5 sm:py-2 border flex items-center gap-2 transition ${
-                activeWinner === 1
-                  ? 'bg-[#1f5343] border-[#e8b838] win-seat-highlight'
-                  : currentTurnSlot === 1 && activeWinner === null
-                  ? 'bg-[#17473a] border-[#e8b838]'
-                  : 'bg-[#0f2f27] border-[#1f4f42]'
-              }`}
-            >
-              <span
-                className={`w-3 h-3 rounded-full shrink-0 border ${
-                  activeGameId === 'carrom'
-                    ? 'bg-[#25262a] border-[#9ca3af]'
-                    : 'bg-[#c93531] border-[#fca5a5]'
-                }`}
-                aria-hidden="true"
-              />
-              <div className="min-w-0 flex-1 text-right">
-                <F4TName
-                  userId={lobby.seats[1].userId}
-                  fallbackLabel={getFallbackSeatName(1)}
-                  isBot={lobby.seats[1].kind === 'bot'}
-                  inFree4Talk={inFree4Talk && playMode === 'friends'}
-                  widthClass="w-full"
-                  fontSize="13px"
-                  fontWeight="700"
-                  lineHeight="18px"
-                  color="#F4F1E8"
-                  textAlign="right"
-                />
-                <div className="text-[11px] text-[#b4cabf] tabular-nums truncate">
-                  {activeGameId === 'guti3'
-                    ? 'Crimson'
-                    : activeGameId === 'guti16'
-                    ? `Crimson · ${guti16State.counts[1]} left`
-                    : `Black · ${carromState.pocketedBlack}/9`}
-                </div>
-              </div>
-              <F4TAvatar
-                userId={lobby.seats[1].userId}
-                isBot={lobby.seats[1].kind === 'bot'}
-                inFree4Talk={inFree4Talk && playMode === 'friends'}
-                sizeClass="w-7 h-7 sm:w-8 sm:h-8"
-              />
-            </div>
+        <main className="compact-game-pad flex-1 min-h-0 px-2 sm:px-4 py-1.5 sm:py-2 flex flex-col items-center gap-1 overflow-hidden">
+          {/* Mobile-only compact HUD (on sm+ screens it sits inside the top header bar) */}
+          <div className="sm:hidden shrink-0 w-full flex items-center justify-center py-0.5">
+            {matchHud}
           </div>
 
-          {/* Active Turn Line + Optional Hairline Countdown Bar (or Win Beat) */}
-          {activeWinner === null ? (
-            <div className="shrink-0 w-full max-w-[340px] flex flex-col items-center gap-1">
-              <div className="flex items-center justify-center gap-1 text-[13px] font-semibold leading-[18px] text-[#d6e4dc]">
-                <F4TName
-                  userId={currentSeatInfo.userId}
-                  fallbackLabel={getFallbackSeatName(currentTurnSlot)}
-                  isBot={currentSeatInfo.kind === 'bot'}
-                  inFree4Talk={inFree4Talk && playMode === 'friends'}
-                  widthClass="w-[92px]"
-                  fontSize="13px"
-                  fontWeight="700"
-                  lineHeight="18px"
-                  color="#E8B838"
-                  textAlign="right"
-                />
-                <span className="inline-flex h-[18px] items-center leading-[18px]">
-                  &apos;s turn
-                </span>
-                {turnTimerRunning && (
-                  <span
-                    className={`ml-1.5 inline-flex h-[18px] items-center text-[11px] font-bold tabular-nums ${
-                      turnSecondsLeft <= 8 ? 'text-[#f87171]' : 'text-[#e8b838]'
-                    }`}
-                  >
-                    {turnSecondsLeft}s
-                  </span>
-                )}
-                {playMode === 'friends' && mySlot === null && (
-                  <>
-                    <span aria-hidden="true" className="mx-1 text-[#4a806f]">·</span>
-                    <span className="inline-flex h-[18px] items-center leading-[18px] text-[#b4cabf]">
-                      Spectating
-                    </span>
-                  </>
-                )}
-              </div>
-              {turnTimerRunning && (
-                <div className="w-full h-[3px] rounded-full bg-[#13382e] overflow-hidden">
-                  <div
-                    className={`h-full transition-[width] duration-1000 linear ${
-                      turnSecondsLeft <= 8 ? 'bg-[#ef4444]' : 'bg-[#e8b838]'
-                    }`}
-                    style={{ width: `${(turnSecondsLeft / TURN_TIMER_SEC) * 100}%` }}
-                  />
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="shrink-0 flex items-center justify-center text-[13px] font-bold leading-[18px] text-[#e8b838] fade-in-slide">
-              {activeWinner === 'draw' ? 'Match Drawn' : 'Winning Move!'}
+          {/* Optional hairline timer bar, Spectator label, or Winning Move beat */}
+          {turnTimerRunning && activeWinner === null && (
+            <div className="shrink-0 w-full max-w-[320px] mx-auto h-[3px] rounded-full bg-[#13382e] overflow-hidden">
+              <div
+                className={`h-full transition-[width] duration-1000 linear ${
+                  turnSecondsLeft <= 8 ? 'bg-[#ef4444]' : 'bg-[#e8b838]'
+                }`}
+                style={{ width: `${(turnSecondsLeft / TURN_TIMER_SEC) * 100}%` }}
+              />
             </div>
           )}
+          {activeWinner !== null ? (
+            <div className="shrink-0 flex items-center justify-center text-xs font-bold leading-[16px] text-[#e8b838] fade-in-slide">
+              {activeWinner === 'draw' ? 'Match Drawn' : 'Winning Move!'}
+            </div>
+          ) : playMode === 'friends' && mySlot === null ? (
+            <div className="shrink-0 flex items-center justify-center text-[11px] font-semibold leading-[15px] text-[#b4cabf]">
+              Spectating
+            </div>
+          ) : null}
 
           {/* Game Board Area */}
           <div key={`${activeGameId}-${lobby.matchNumber}`} className="flex-1 min-h-0 w-full flex items-center justify-center board-enter">

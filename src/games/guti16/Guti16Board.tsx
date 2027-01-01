@@ -28,21 +28,20 @@ interface Guti16BoardProps {
 const CapturedTray: React.FC<{
   count: number;
   beadClass: string;
-}> = ({ count, beadClass }) => (
-  <div className="flex items-center justify-center gap-1 min-h-[14px] flex-wrap max-w-[300px]">
-    {count === 0 ? (
-      <span className="font-f4t text-[10px] text-[#7fa193] opacity-70">No captures yet</span>
-    ) : (
-      Array.from({ length: count }).map((_, i) => (
+}> = ({ count, beadClass }) => {
+  if (count === 0) return null;
+  return (
+    <div className="flex items-center justify-center gap-1 min-h-[12px] flex-wrap max-w-[300px]">
+      {Array.from({ length: count }).map((_, i) => (
         <span
           key={i}
           className={`w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full border shrink-0 ${beadClass}`}
           aria-hidden="true"
         />
-      ))
-    )}
-  </div>
-);
+      ))}
+    </div>
+  );
+};
 
 export const Guti16Board: React.FC<Guti16BoardProps> = ({
   state,

@@ -130,15 +130,16 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
   );
   const [powerPct, setPowerPct] = useState<number>(0);
   const [aimingCancelZone, setAimingCancelZone] = useState<boolean>(false);
+  const [isAnimating, setIsAnimating] = useState<boolean>(false);
 
   const isFlipped = flipForP2 && mySlot === 1;
 
+  // Reset shot dedupe on fresh matches (e.g., after Host reload or rematch)
   useEffect(() => {
-    if (!animShotRef.current.active) {
-      simStateRef.current = cloneCarromState(state);
-      setSliderNorm(baselineXToNorm(state.striker.x));
+    if (state.shotCount === 0 && state.shotId === 0) {
+      lastShotHandledRef.current = 0;
     }
-  }, [state]);
+  }, [state.shotCount, state.shotId]);
 
   useEffect(() => {
     if (strikerPreviewXNorm !== null && !animShotRef.current.active && state.phase === 'aim') {
@@ -149,6 +150,7 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
       );
       simStateRef.current.striker.x = targetX;
       simStateRef.current.striker.y = baselineYForSlot(state.turn);
+      simStateRef.current.striker.pocketed = false;
       setSliderNorm(baselineXToNorm(targetX));
     }
   }, [strikerPreviewXNorm, state.phase, state.turn]);
@@ -608,9 +610,49 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
     ctx.restore();
   }, [isFlipped, boardTheme, coinTheme]);
 
+  // Authoritative state sync: when host sends aim/gameover (pendingShot === null),
+  // ALWAYS cancel any lingering Guest RAF animation and snap cleanly to the new turn!
+  useEffect(() => {
+    const authoritativeReady =
+      (state.phase === 'aim' || state.phase === 'gameover') && !pendingShot;
+
+    if (authoritativeReady) {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      if (botPreviewTimerRef.current !== null) {
+        window.clearTimeout(botPreviewTimerRef.current);
+        botPreviewTimerRef.current = null;
+      }
+      animShotRef.current.active = false;
+      botAimRef.current = null;
+      pocketAnimsRef.current = [];
+      dragRef.current.active = false;
+      setIsAnimating(false);
+      setPowerPct(0);
+      setAimingCancelZone(false);
+
+      simStateRef.current = cloneCarromState(state);
+      if (state.phase === 'aim') {
+        simStateRef.current.striker.y = baselineYForSlot(state.turn);
+        simStateRef.current.striker.pocketed = false;
+      }
+      setSliderNorm(baselineXToNorm(simStateRef.current.striker.x));
+      drawBoard();
+      return;
+    }
+
+    if (!animShotRef.current.active) {
+      simStateRef.current = cloneCarromState(state);
+      setSliderNorm(baselineXToNorm(state.striker.x));
+      drawBoard();
+    }
+  }, [state, pendingShot, drawBoard]);
+
   useEffect(() => {
     drawBoard();
-  }, [drawBoard, state, strikerPreviewXNorm]);
+  }, [drawBoard, strikerPreviewXNorm]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -665,27 +707,47 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
         pocketedStriker: false,
       };
 
+      const shotStartMs = performance.now();
       animShotRef.current = {
         active: true,
         shotId: pendingShot.shotId,
         telemetry,
-        lastTime: performance.now(),
+        lastTime: shotStartMs,
       };
+      setIsAnimating(true);
 
       const flickPower = Math.min(1, Math.hypot(pendingShot.vx, pendingShot.vy) / MAX_SHOT_SPEED);
       sound.playCarromFlick(flickPower);
       haptic(Math.round(10 + flickPower * 12));
 
       let settledAt: number | null = null;
+      let finished = false;
+
+      const finishShot = () => {
+        if (finished) return;
+        finished = true;
+        rafRef.current = null;
+        animShotRef.current.active = false;
+        setIsAnimating(false);
+        onShotSettled(
+          cloneCarromState(simStateRef.current),
+          { ...animShotRef.current.telemetry },
+          pendingShot.shotId
+        );
+      };
 
       const loop = (now: number) => {
-        if (!animShotRef.current.active && pocketAnimsRef.current.length === 0) return;
+        if (finished) return;
+        if (!animShotRef.current.active && settledAt === null) {
+          setIsAnimating(false);
+          return;
+        }
 
         if (animShotRef.current.active) {
           const dt = (now - animShotRef.current.lastTime) / 1000;
           animShotRef.current.lastTime = now;
 
-          const stopped = stepCarromPhysics(
+          let stopped = stepCarromPhysics(
             simStateRef.current,
             dt,
             animShotRef.current.telemetry,
@@ -717,6 +779,20 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
             }
           );
 
+          // Safety fast-forward so backgrounded/throttled tabs never freeze a shot forever
+          if (!stopped && now - shotStartMs >= 7500) {
+            let guard = 0;
+            while (!stopped && guard < 400) {
+              stopped = stepCarromPhysics(
+                simStateRef.current,
+                0.025,
+                animShotRef.current.telemetry
+              );
+              guard += 1;
+            }
+            stopped = true;
+          }
+
           if (stopped) {
             animShotRef.current.active = false;
             settledAt = now;
@@ -730,12 +806,7 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
             rafRef.current = requestAnimationFrame(loop);
             return;
           }
-          rafRef.current = null;
-          onShotSettled(
-            cloneCarromState(simStateRef.current),
-            { ...animShotRef.current.telemetry },
-            pendingShot.shotId
-          );
+          finishShot();
           return;
         }
 
@@ -751,12 +822,14 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
       }
       simStateRef.current.striker.x = pendingShot.sx;
       simStateRef.current.striker.y = pendingShot.sy;
+      simStateRef.current.striker.pocketed = false;
       botAimRef.current = {
         sx: pendingShot.sx,
         sy: pendingShot.sy,
         vx: pendingShot.vx,
         vy: pendingShot.vy,
       };
+      setIsAnimating(true);
       drawBoard();
       botPreviewTimerRef.current = window.setTimeout(() => {
         botPreviewTimerRef.current = null;
@@ -793,16 +866,23 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
     canInteract &&
     state.phase === 'aim' &&
     state.winner === null &&
-    !animShotRef.current.active &&
+    !isAnimating &&
+    !pendingShot &&
     (mySlot === null || state.turn === mySlot);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!canAimNow) return;
     const pt = eventToBoard(e);
     const s = simStateRef.current.striker;
+    s.y = baselineYForSlot(state.turn);
+    s.pocketed = false;
     // Anywhere-on-board drag: anchor on striker if grabbed nearby, otherwise anchor where thumb landed!
     const nearStriker = Math.hypot(pt.x - s.x, pt.y - s.y) <= 68;
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Safe fallback if pointer capture unavailable
+    }
     dragRef.current = {
       active: true,
       anchorX: nearStriker ? s.x : pt.x,
@@ -888,34 +968,12 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
     onStrikerMove(finalNorm);
   };
 
-  const queenText =
-    state.queenStatus === 'on_board'
-      ? 'Queen: On board'
-      : state.queenStatus === 'pending_0'
-      ? 'Cover Queen (Seat 1)'
-      : state.queenStatus === 'pending_1'
-      ? 'Cover Queen (Seat 2)'
-      : state.queenStatus === 'covered_0'
-      ? 'Queen: Seat 1'
-      : 'Queen: Seat 2';
-
   const displaySliderVal = isFlipped ? 1 - sliderNorm : sliderNorm;
   const powerColor =
     powerPct > 78 ? 'bg-[#ef4444]' : powerPct > 45 ? 'bg-[#e8b838]' : 'bg-[#34c77b]';
 
   return (
     <div className="flex flex-col items-center justify-center w-full h-full min-h-0 gap-1.5 sm:gap-2">
-      {/* Compact Queen + pocket status */}
-      <div className="font-f4t flex flex-wrap items-center justify-center gap-x-2.5 gap-y-0.5 text-xs text-[#d6e4dc] tabular-nums">
-        <span>White: {state.pocketedWhite}/9</span>
-        <span aria-hidden="true" className="text-[#4a806f]">·</span>
-        <span>Black: {state.pocketedBlack}/9</span>
-        <span aria-hidden="true" className="text-[#4a806f]">·</span>
-        <span className={state.queenStatus.startsWith('pending') ? 'text-[#e8b838] font-bold' : ''}>
-          {queenText}
-        </span>
-      </div>
-
       {/* Board Canvas */}
       <div className="relative h-full max-h-[468px] w-auto max-w-full aspect-square compact-board-wrap rounded-[24px] shadow-[0_20px_46px_rgba(0,0,0,0.5)] overflow-hidden">
         <canvas
@@ -964,7 +1022,7 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
               : 'Release to flick striker'
             : canAimNow
             ? 'Slide position below, then drag anywhere on board to aim'
-            : animShotRef.current.active || state.phase === 'moving'
+            : isAnimating || state.phase === 'moving'
             ? 'Shot in progress...'
             : 'Waiting for opponent'}
         </p>
