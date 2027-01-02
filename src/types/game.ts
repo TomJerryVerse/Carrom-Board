@@ -26,6 +26,7 @@ export interface RoomSettings {
   carromFlipView: boolean;
   carromPlayerCount: 2 | 4;
   carromMatchMode: 'match25' | 'single';
+  carromAimGuideEnabled?: boolean;
   turnTimerEnabled: boolean;
   botDifficulty: BotDifficulty;
 }

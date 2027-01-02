@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Zap } from 'lucide-react';
 import {
   teamOfSeat,
   type CarromCoin,
@@ -34,10 +35,13 @@ import {
 import { sound } from '../../utils/sound';
 import { haptic } from '../../utils/haptics';
 import {
+  CARROM_STRIKERS,
   getCarromBoardTheme,
   getCarromCoinTheme,
+  getCarromStriker,
   type CarromBoardThemeId,
   type CarromCoinThemeId,
+  type CarromStrikerId,
 } from '../../config/themes';
 
 interface PocketDropAnim {
@@ -63,6 +67,9 @@ interface CarromBoardProps {
   matchMode?: 'match25' | 'single';
   turnSecondsLeft?: number | null;
   turnTimerTotal?: number;
+  aimGuideEnabled?: boolean;
+  strikerId?: CarromStrikerId;
+  onStrikerChange?: (id: CarromStrikerId) => void;
   flipForP2: boolean;
   boardThemeId?: CarromBoardThemeId;
   coinThemeId?: CarromCoinThemeId;
@@ -95,6 +102,9 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
   matchMode = 'match25',
   turnSecondsLeft = null,
   turnTimerTotal = 30,
+  aimGuideEnabled = true,
+  strikerId = 'classic',
+  onStrikerChange,
   flipForP2,
   boardThemeId = 'classic',
   coinThemeId = 'classic',
@@ -106,6 +116,9 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
 }) => {
   const boardTheme = getCarromBoardTheme(boardThemeId);
   const coinTheme = getCarromCoinTheme(coinThemeId);
+  const strikerProfile = getCarromStriker(strikerId);
+  const effectiveMaxSpeed = MAX_SHOT_SPEED * strikerProfile.powerMultiplier;
+  const pullScale = 7.8 * strikerProfile.powerMultiplier;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const simStateRef = useRef<CarromState>(cloneCarromState(state));
   const rafRef = useRef<number | null>(null);
@@ -589,6 +602,11 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
         grad.addColorStop(0, coinTheme.queen[0]);
         grad.addColorStop(0.5, coinTheme.queen[1]);
         grad.addColorStop(1, coinTheme.queen[2]);
+      } else if (strikerId === 'power') {
+        grad.addColorStop(0, '#fef9c3');
+        grad.addColorStop(0.28, '#145349');
+        grad.addColorStop(0.76, '#092f29');
+        grad.addColorStop(1, '#041714');
       } else {
         grad.addColorStop(0, coinTheme.striker[0]);
         grad.addColorStop(0.55, coinTheme.striker[1]);
@@ -610,85 +628,149 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
         ? coinTheme.blackStroke
         : type === 'queen'
         ? coinTheme.queenStroke
+        : strikerId === 'power'
+        ? '#eab308'
         : coinTheme.strikerStroke;
-      ctx.lineWidth = highlightClearError ? 3.5 : type === 'striker' ? 2.0 : 1.4;
+      ctx.lineWidth = highlightClearError ? 3.5 : type === 'striker' ? (strikerId === 'power' ? 2.6 : 2.0) : 1.4;
       ctx.stroke();
 
       if (type === 'striker') {
-        // Double outer rim groove
-        ctx.strokeStyle = isClassicCoins ? 'rgba(124, 83, 40, 0.38)' : coinTheme.strikerRing;
-        ctx.lineWidth = 1.1;
-        ctx.beginPath();
-        ctx.arc(x, y, r * 0.87, 0, Math.PI * 2);
-        ctx.stroke();
-
-        // Ornate carved floral mandala medallion
-        ctx.save();
-        ctx.translate(x, y);
-        const ink = isClassicCoins ? '#784e24' : coinTheme.strikerRing;
-        ctx.strokeStyle = ink;
-        ctx.fillStyle = ink;
-
-        // Outer scalloped ring
-        ctx.lineWidth = 1.1;
-        ctx.beginPath();
-        ctx.arc(0, 0, r * 0.69, 0, Math.PI * 2);
-        ctx.stroke();
-
-        // 12 delicate outer teardrop petals
-        const outerPetals = 12;
-        for (let i = 0; i < outerPetals; i++) {
+        if (strikerId === 'power') {
+          // Luxury 24k Gold & Emerald Power Pro Striker emblem
           ctx.save();
-          ctx.rotate((i * Math.PI * 2) / outerPetals);
+          ctx.translate(x, y);
+
+          // Brushed gold double rim ring
+          ctx.strokeStyle = '#facc15';
+          ctx.lineWidth = 1.4;
           ctx.beginPath();
-          ctx.moveTo(0, -r * 0.24);
-          ctx.quadraticCurveTo(r * 0.14, -r * 0.5, 0, -r * 0.66);
-          ctx.quadraticCurveTo(-r * 0.14, -r * 0.5, 0, -r * 0.24);
-          ctx.lineWidth = 0.95;
+          ctx.arc(0, 0, r * 0.82, 0, Math.PI * 2);
           ctx.stroke();
 
-          // Tiny accent dot between petal tip & rim
+          ctx.strokeStyle = 'rgba(52, 199, 123, 0.58)';
+          ctx.lineWidth = 1.1;
           ctx.beginPath();
-          ctx.arc(0, -r * 0.74, r * 0.032, 0, Math.PI * 2);
+          ctx.arc(0, 0, r * 0.65, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // 8-point precision compass star
+          for (let i = 0; i < 8; i++) {
+            ctx.save();
+            ctx.rotate((i * Math.PI) / 4);
+            ctx.beginPath();
+            ctx.moveTo(0, i % 2 === 0 ? -r * 0.72 : -r * 0.5);
+            ctx.lineTo(r * 0.13, -r * 0.14);
+            ctx.lineTo(0, 0);
+            ctx.closePath();
+            ctx.fillStyle = i % 2 === 0 ? '#fde047' : '#34c77b';
+            ctx.fill();
+            ctx.beginPath();
+            ctx.moveTo(0, i % 2 === 0 ? -r * 0.72 : -r * 0.5);
+            ctx.lineTo(-r * 0.13, -r * 0.14);
+            ctx.lineTo(0, 0);
+            ctx.closePath();
+            ctx.fillStyle = i % 2 === 0 ? '#ca8a04' : '#0f766e';
+            ctx.fill();
+            ctx.restore();
+          }
+
+          // Glowing power core jewel
+          const core = ctx.createRadialGradient(-1, -1, 0.5, 0, 0, r * 0.23);
+          core.addColorStop(0, '#ffffff');
+          core.addColorStop(0.45, '#fde047');
+          core.addColorStop(1, '#d97706');
+          ctx.fillStyle = core;
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.21, 0, Math.PI * 2);
           ctx.fill();
-          ctx.restore();
-        }
-
-        // 6 inner rounded lotus petals
-        const innerPetals = 6;
-        for (let i = 0; i < innerPetals; i++) {
-          ctx.save();
-          ctx.rotate((i * Math.PI * 2) / innerPetals + Math.PI / 6);
-          ctx.beginPath();
-          ctx.moveTo(0, -r * 0.1);
-          ctx.quadraticCurveTo(r * 0.12, -r * 0.25, 0, -r * 0.36);
-          ctx.quadraticCurveTo(-r * 0.12, -r * 0.25, 0, -r * 0.1);
-          ctx.lineWidth = 0.95;
+          ctx.strokeStyle = '#713f12';
+          ctx.lineWidth = 1;
           ctx.stroke();
           ctx.restore();
+
+          // Glossy acrylic top arc highlight
+          ctx.strokeStyle = 'rgba(255, 250, 220, 0.8)';
+          ctx.lineWidth = 1.9;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.arc(x, y, r * 0.89, Math.PI * 1.12, Math.PI * 1.56);
+          ctx.stroke();
+        } else {
+          // Double outer rim groove
+          ctx.strokeStyle = isClassicCoins ? 'rgba(124, 83, 40, 0.38)' : coinTheme.strikerRing;
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.arc(x, y, r * 0.87, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // Ornate carved floral mandala medallion
+          ctx.save();
+          ctx.translate(x, y);
+          const ink = isClassicCoins ? '#784e24' : coinTheme.strikerRing;
+          ctx.strokeStyle = ink;
+          ctx.fillStyle = ink;
+
+          // Outer scalloped ring
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.69, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // 12 delicate outer teardrop petals
+          const outerPetals = 12;
+          for (let i = 0; i < outerPetals; i++) {
+            ctx.save();
+            ctx.rotate((i * Math.PI * 2) / outerPetals);
+            ctx.beginPath();
+            ctx.moveTo(0, -r * 0.24);
+            ctx.quadraticCurveTo(r * 0.14, -r * 0.5, 0, -r * 0.66);
+            ctx.quadraticCurveTo(-r * 0.14, -r * 0.5, 0, -r * 0.24);
+            ctx.lineWidth = 0.95;
+            ctx.stroke();
+
+            // Tiny accent dot between petal tip & rim
+            ctx.beginPath();
+            ctx.arc(0, -r * 0.74, r * 0.032, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+
+          // 6 inner rounded lotus petals
+          const innerPetals = 6;
+          for (let i = 0; i < innerPetals; i++) {
+            ctx.save();
+            ctx.rotate((i * Math.PI * 2) / innerPetals + Math.PI / 6);
+            ctx.beginPath();
+            ctx.moveTo(0, -r * 0.1);
+            ctx.quadraticCurveTo(r * 0.12, -r * 0.25, 0, -r * 0.36);
+            ctx.quadraticCurveTo(-r * 0.12, -r * 0.25, 0, -r * 0.1);
+            ctx.lineWidth = 0.95;
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          // Center ring & dot
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.13, 0, Math.PI * 2);
+          ctx.fillStyle = coinTheme.striker[0];
+          ctx.fill();
+          ctx.lineWidth = 1.05;
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.055, 0, Math.PI * 2);
+          ctx.fillStyle = ink;
+          ctx.fill();
+
+          ctx.restore();
+
+          // Top glossy acrylic highlight crescent
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+          ctx.lineWidth = 2.0;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.arc(x, y, r * 0.88, Math.PI * 1.12, Math.PI * 1.56);
+          ctx.stroke();
         }
-
-        // Center ring & dot
-        ctx.beginPath();
-        ctx.arc(0, 0, r * 0.13, 0, Math.PI * 2);
-        ctx.fillStyle = coinTheme.striker[0];
-        ctx.fill();
-        ctx.lineWidth = 1.05;
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(0, 0, r * 0.055, 0, Math.PI * 2);
-        ctx.fillStyle = ink;
-        ctx.fill();
-
-        ctx.restore();
-
-        // Top glossy acrylic highlight crescent
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
-        ctx.lineWidth = 2.0;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.arc(x, y, r * 0.88, Math.PI * 1.12, Math.PI * 1.56);
-        ctx.stroke();
       } else {
         // 3 crisp turned concentric grooves for glossy coins (matching reference image!)
         const grooveRadii = [0.78, 0.56, 0.34];
@@ -776,51 +858,79 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
       ? {
           sx: sim.striker.x,
           sy: sim.striker.y,
-          vx: (dragRef.current.anchorX - dragRef.current.curX) * 7.8,
-          vy: (dragRef.current.anchorY - dragRef.current.curY) * 7.8,
+          vx: (dragRef.current.anchorX - dragRef.current.curX) * pullScale,
+          vy: (dragRef.current.anchorY - dragRef.current.curY) * pullScale,
         }
       : botAimRef.current;
 
     if (activeAim && !sim.striker.pocketed) {
-      const speed = Math.min(MAX_SHOT_SPEED, Math.hypot(activeAim.vx, activeAim.vy));
-      const ratio = Math.max(0, Math.min(1, speed / MAX_SHOT_SPEED));
+      const speed = Math.min(effectiveMaxSpeed, Math.hypot(activeAim.vx, activeAim.vy));
+      const ratio = Math.max(0, Math.min(1, speed / effectiveMaxSpeed));
 
       if (speed >= MIN_SHOT_SPEED) {
-        const preview = computeAimPreview(
-          activeAim.sx,
-          activeAim.sy,
-          activeAim.vx,
-          activeAim.vy,
-          sim.coins
-        );
-
         ctx.save();
-        const aimColor = ratio > 0.78 ? '#dc2626' : ratio > 0.45 ? '#d97706' : '#15803d';
-        ctx.strokeStyle = aimColor;
-        ctx.lineWidth = 2.8;
-        ctx.setLineDash([7, 6]);
-        ctx.beginPath();
-        ctx.moveTo(activeAim.sx, activeAim.sy);
-        ctx.lineTo(preview.hitX, preview.hitY);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        ctx.strokeStyle = 'rgba(20, 20, 20, 0.5)';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(preview.hitX, preview.hitY, STRIKER_R, 0, Math.PI * 2);
-        ctx.stroke();
-
-        if (preview.hitCoin) {
-          ctx.strokeStyle = 'rgba(20, 20, 20, 0.68)';
-          ctx.lineWidth = 2.4;
-          ctx.beginPath();
-          ctx.moveTo(preview.hitCoin.x, preview.hitCoin.y);
-          ctx.lineTo(
-            preview.hitCoin.x + preview.deflectionX * 62,
-            preview.hitCoin.y + preview.deflectionY * 62
+        if (aimGuideEnabled) {
+          const preview = computeAimPreview(
+            activeAim.sx,
+            activeAim.sy,
+            activeAim.vx,
+            activeAim.vy,
+            sim.coins
           );
+
+          const aimColor =
+            strikerId === 'power'
+              ? ratio > 0.78
+                ? '#dc2626'
+                : '#b45309'
+              : ratio > 0.78
+              ? '#dc2626'
+              : ratio > 0.45
+              ? '#d97706'
+              : '#15803d';
+          ctx.strokeStyle = aimColor;
+          ctx.lineWidth = strikerId === 'power' ? 3.2 : 2.8;
+          ctx.setLineDash([7, 6]);
+          ctx.beginPath();
+          ctx.moveTo(activeAim.sx, activeAim.sy);
+          ctx.lineTo(preview.hitX, preview.hitY);
           ctx.stroke();
+          ctx.setLineDash([]);
+
+          ctx.strokeStyle = strikerId === 'power' ? 'rgba(202, 138, 4, 0.72)' : 'rgba(20, 20, 20, 0.5)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(preview.hitX, preview.hitY, STRIKER_R, 0, Math.PI * 2);
+          ctx.stroke();
+
+          if (preview.hitCoin) {
+            ctx.strokeStyle = strikerId === 'power' ? 'rgba(180, 83, 9, 0.85)' : 'rgba(20, 20, 20, 0.68)';
+            ctx.lineWidth = strikerId === 'power' ? 2.8 : 2.4;
+            ctx.beginPath();
+            ctx.moveTo(preview.hitCoin.x, preview.hitCoin.y);
+            ctx.lineTo(
+              preview.hitCoin.x + preview.deflectionX * strikerProfile.aimDeflectionLen,
+              preview.hitCoin.y + preview.deflectionY * strikerProfile.aimDeflectionLen
+            );
+            ctx.stroke();
+          } else if (
+            strikerProfile.showWallBounce &&
+            (preview.bounceX !== 0 || preview.bounceY !== 0)
+          ) {
+            // Extended Power Pro bank-shot rebound guide clamped inside playable wood walls
+            let bx = preview.hitX + preview.bounceX * strikerProfile.wallBounceLen;
+            let by = preview.hitY + preview.bounceY * strikerProfile.wallBounceLen;
+            bx = Math.max(INNER_MIN + STRIKER_R, Math.min(INNER_MAX - STRIKER_R, bx));
+            by = Math.max(INNER_MIN + STRIKER_R, Math.min(INNER_MAX - STRIKER_R, by));
+            ctx.strokeStyle = 'rgba(217, 119, 6, 0.72)';
+            ctx.lineWidth = 2.4;
+            ctx.setLineDash([5, 5]);
+            ctx.beginPath();
+            ctx.moveTo(preview.hitX, preview.hitY);
+            ctx.lineTo(bx, by);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
         }
 
         const ringColor = ratio > 0.78 ? '#ef4444' : ratio > 0.45 ? '#f59e0b' : '#22c55e';
@@ -875,7 +985,7 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
     }
 
     ctx.restore();
-  }, [isFlipped, boardTheme, coinTheme]);
+  }, [isFlipped, boardTheme, coinTheme, aimGuideEnabled, strikerId, strikerProfile, effectiveMaxSpeed, pullScale]);
 
   // Authoritative state sync: when host sends aim/gameover (pendingShot === null),
   // ALWAYS cancel any lingering Guest RAF animation and snap cleanly to the new turn!
@@ -995,9 +1105,9 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
       };
       setIsAnimating(true);
 
-      const flickPower = Math.min(1, Math.hypot(pendingShot.vx, pendingShot.vy) / MAX_SHOT_SPEED);
+      const flickPower = Math.min(1.25, Math.hypot(pendingShot.vx, pendingShot.vy) / MAX_SHOT_SPEED);
       sound.playCarromFlick(flickPower);
-      haptic(Math.round(10 + flickPower * 12));
+      haptic(Math.round(10 + Math.min(1, flickPower) * 14));
 
       let settledAt: number | null = null;
       let finished = false;
@@ -1185,7 +1295,7 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
     const dx = pt.x - dragRef.current.anchorX;
     const dy = pt.y - dragRef.current.anchorY;
     const dist = Math.hypot(dx, dy);
-    const maxPull = MAX_SHOT_SPEED / 7.8;
+    const maxPull = effectiveMaxSpeed / pullScale;
 
     if (dist > maxPull) {
       dragRef.current.curX = dragRef.current.anchorX + (dx / dist) * maxPull;
@@ -1199,8 +1309,8 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
       Math.hypot(
         dragRef.current.anchorX - dragRef.current.curX,
         dragRef.current.anchorY - dragRef.current.curY
-      ) * 7.8;
-    setPowerPct(Math.round(Math.min(100, (spd / MAX_SHOT_SPEED) * 100)));
+      ) * pullScale;
+    setPowerPct(Math.round(Math.min(100, (spd / effectiveMaxSpeed) * 100)));
     setAimingCancelZone(spd < MIN_SHOT_SPEED);
     drawBoard();
   };
@@ -1208,8 +1318,8 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
   const handlePointerUp = () => {
     if (!dragRef.current.active) return;
     const s = simStateRef.current.striker;
-    let vx = (dragRef.current.anchorX - dragRef.current.curX) * 7.8;
-    let vy = (dragRef.current.anchorY - dragRef.current.curY) * 7.8;
+    let vx = (dragRef.current.anchorX - dragRef.current.curX) * pullScale;
+    let vy = (dragRef.current.anchorY - dragRef.current.curY) * pullScale;
     dragRef.current.active = false;
     setPowerPct(0);
     setAimingCancelZone(false);
@@ -1227,8 +1337,8 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
       return;
     }
 
-    if (spd > MAX_SHOT_SPEED) {
-      const k = MAX_SHOT_SPEED / spd;
+    if (spd > effectiveMaxSpeed) {
+      const k = effectiveMaxSpeed / spd;
       vx *= k;
       vy *= k;
     }
@@ -1594,18 +1704,60 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-2 min-h-[18px]">
-          <p className="font-f4t text-[10px] sm:text-[11px] text-[#9ec0b3] truncate compact-hide-landscape">
-            {dragRef.current.active
-              ? aimingCancelZone
-                ? 'Release to cancel shot'
-                : 'Release to flick striker'
-              : canAimNow
-              ? 'Slide to place · Drag board to aim'
-              : isAnimating || state.phase === 'moving'
-              ? 'Shot in progress...'
-              : 'Waiting for opponent'}
-          </p>
+        <div className="flex items-center justify-between gap-2 min-h-[20px]">
+          {onStrikerChange ? (
+            <div
+              className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[#071915] border border-[#225244] shrink-0"
+              role="group"
+              aria-label="Choose striker"
+            >
+              {CARROM_STRIKERS.map((s) => {
+                const active = strikerId === s.id;
+                const isPower = s.id === 'power';
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => {
+                      sound.playSelect();
+                      onStrikerChange(s.id);
+                    }}
+                    title={s.description}
+                    className={`font-f4t h-5 px-2 rounded-md text-[9px] font-extrabold tracking-wide transition inline-flex items-center gap-1 whitespace-nowrap cursor-pointer ${
+                      active
+                        ? isPower
+                          ? 'bg-[#e8b838] text-[#161512]'
+                          : 'bg-[#1a5243] text-[#f4f1e8] ring-1 ring-[#3c836e]'
+                        : 'text-[#8cb2a4] hover:text-[#f4f1e8]'
+                    }`}
+                  >
+                    {isPower && <Zap className="w-2.5 h-2.5 fill-current" />}
+                    {s.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="font-f4t text-[10px] sm:text-[11px] text-[#9ec0b3] truncate compact-hide-landscape">
+              {dragRef.current.active
+                ? aimingCancelZone
+                  ? 'Release to cancel shot'
+                  : 'Release to flick striker'
+                : canAimNow
+                ? aimGuideEnabled
+                  ? 'Slide to place · Drag board to aim'
+                  : 'Aim guide off · Drag board to flick'
+                : isAnimating || state.phase === 'moving'
+                ? 'Shot in progress...'
+                : 'Waiting for opponent'}
+            </p>
+          )}
+
+          {!aimGuideEnabled && (
+            <span className="font-f4t text-[9px] font-bold text-[#fca5a5] bg-[#441b19] border border-[#7c302c] rounded-md px-1.5 py-0.5 leading-none whitespace-nowrap">
+              No Aim
+            </span>
+          )}
 
           {!state.practiceMode && (
             <div className="flex items-center gap-1.5 shrink-0 ml-auto">

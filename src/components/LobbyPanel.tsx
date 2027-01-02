@@ -470,49 +470,32 @@ export const LobbyPanel: React.FC<LobbyPanelProps> = ({
               </div>
             )}
 
-            {isCarrom && playerCount === 2 && (
+            {isCarrom && (
               <div className="flex items-center gap-2">
-                <span className="font-f4t text-xs font-semibold text-[#b4cabf]">Flip Seat 2 view:</span>
+                <span className="font-f4t text-xs font-semibold text-[#b4cabf]">Aim guide:</span>
                 {isOwner ? (
                   <button
                     type="button"
-                    onClick={() => onUpdateSettings({ carromFlipView: !lobby.settings.carromFlipView })}
+                    onClick={() =>
+                      onUpdateSettings({
+                        carromAimGuideEnabled: lobby.settings.carromAimGuideEnabled === false,
+                      })
+                    }
                     className={`font-f4t h-7 px-3 rounded-lg text-xs font-bold border transition whitespace-nowrap cursor-pointer ${
-                      lobby.settings.carromFlipView
+                      lobby.settings.carromAimGuideEnabled !== false
                         ? 'bg-[#e8b838] text-[#161512] border-[#e8b838]'
                         : 'bg-[#11352c] text-[#d6e4dc] border-[#265c4e]'
                     }`}
                   >
-                    {lobby.settings.carromFlipView ? 'On' : 'Off'}
+                    {lobby.settings.carromAimGuideEnabled !== false ? 'On' : 'Off'}
                   </button>
                 ) : (
                   <span className="font-f4t text-xs font-bold text-[#f4f1e8]">
-                    {lobby.settings.carromFlipView ? 'On' : 'Off'}
+                    {lobby.settings.carromAimGuideEnabled !== false ? 'On' : 'Off'}
                   </span>
                 )}
               </div>
             )}
-
-            <div className="flex items-center gap-2">
-              <span className="font-f4t text-xs font-semibold text-[#b4cabf]">Turn timer (30s):</span>
-              {isOwner ? (
-                <button
-                  type="button"
-                  onClick={() => onUpdateSettings({ turnTimerEnabled: !lobby.settings.turnTimerEnabled })}
-                  className={`font-f4t h-7 px-3 rounded-lg text-xs font-bold border transition whitespace-nowrap cursor-pointer ${
-                    lobby.settings.turnTimerEnabled
-                      ? 'bg-[#e8b838] text-[#161512] border-[#e8b838]'
-                      : 'bg-[#11352c] text-[#d6e4dc] border-[#265c4e]'
-                  }`}
-                >
-                  {lobby.settings.turnTimerEnabled ? 'On' : 'Off'}
-                </button>
-              ) : (
-                <span className="font-f4t text-xs font-bold text-[#f4f1e8]">
-                  {lobby.settings.turnTimerEnabled ? 'On' : 'Off'}
-                </span>
-              )}
-            </div>
 
             {isOwner && (
               <div className="flex items-center gap-2">

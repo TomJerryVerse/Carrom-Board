@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { Check, X } from 'lucide-react';
+import { Check, X, Zap } from 'lucide-react';
 import type { GameId } from '../types/game';
 import {
   CARROM_BOARD_THEMES,
   CARROM_COIN_THEMES,
+  CARROM_STRIKERS,
   GUTI_BOARD_THEMES,
   GUTI_PIECE_THEMES,
   type ThemePreferences,
@@ -312,6 +313,62 @@ export const ThemePickerModal: React.FC<ThemePickerModalProps> = ({
                         <span className="font-f4t text-[11px] font-semibold text-[#f4f1e8] truncate">
                           {t.label}
                         </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              <section className="flex flex-col gap-2">
+                <h3 className="font-f4t text-xs font-semibold text-[#b4cabf]">
+                  Striker Type
+                </h3>
+                <div className="grid grid-cols-2 gap-2">
+                  {CARROM_STRIKERS.map((s) => {
+                    const active = (prefs.carromStriker ?? 'classic') === s.id;
+                    const isPower = s.id === 'power';
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => onChange({ carromStriker: s.id })}
+                        className={`relative rounded-xl p-2.5 border text-left transition cursor-pointer flex items-center gap-2.5 ${
+                          active
+                            ? 'bg-[#194d3f] border-[#e8b838]'
+                            : 'bg-[#0b2720] border-[#1f4f42] hover:border-[#327664]'
+                        }`}
+                      >
+                        <div
+                          className="w-9 h-9 rounded-full shrink-0 flex items-center justify-center border-2 shadow"
+                          style={
+                            isPower
+                              ? {
+                                  background:
+                                    'radial-gradient(circle at 30% 30%, #fef08a, #134e4a 52%, #052e2b 92%)',
+                                  borderColor: '#eab308',
+                                }
+                              : {
+                                  background:
+                                    'radial-gradient(circle at 30% 30%, #ffffff, #fbf6ea 55%, #c9a772)',
+                                  borderColor: '#735128',
+                                }
+                          }
+                        >
+                          {isPower && <Zap className="w-4 h-4 text-[#fde047] fill-[#fde047]" />}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="font-f4t text-xs font-bold text-[#f4f1e8] truncate">
+                            {s.label}
+                          </div>
+                          <div className="font-f4t text-[10px] text-[#9ec0b3] truncate">
+                            {s.description}
+                          </div>
+                        </div>
+                        {active && (
+                          <span className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-[#e8b838] text-[#161512] flex items-center justify-center">
+                            <Check className="w-2.5 h-2.5 stroke-[3]" />
+                          </span>
+                        )}
                       </button>
                     );
                   })}

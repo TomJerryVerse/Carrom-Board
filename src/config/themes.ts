@@ -29,9 +29,46 @@ export type GutiPieceThemeId =
   | 'pastel'
   | 'metal';
 
+export type CarromStrikerId = 'classic' | 'power';
+
+export interface CarromStrikerProfile {
+  id: CarromStrikerId;
+  label: string;
+  shortLabel: string;
+  powerMultiplier: number;
+  aimDeflectionLen: number;
+  showWallBounce: boolean;
+  wallBounceLen: number;
+  description: string;
+}
+
+export const CARROM_STRIKERS: CarromStrikerProfile[] = [
+  {
+    id: 'classic',
+    label: 'Classic Striker',
+    shortLabel: 'Default',
+    powerMultiplier: 1.0,
+    aimDeflectionLen: 62,
+    showWallBounce: false,
+    wallBounceLen: 0,
+    description: 'Standard power & aim guide',
+  },
+  {
+    id: 'power',
+    label: 'Power Pro',
+    shortLabel: 'Power+',
+    powerMultiplier: 1.32,
+    aimDeflectionLen: 124,
+    showWallBounce: true,
+    wallBounceLen: 165,
+    description: '+32% power · Extended aim & rebound',
+  },
+];
+
 export interface ThemePreferences {
   carromBoard: CarromBoardThemeId;
   carromCoins: CarromCoinThemeId;
+  carromStriker: CarromStrikerId;
   gutiBoard: GutiBoardThemeId;
   gutiPieces: GutiPieceThemeId;
 }
@@ -486,6 +523,7 @@ export const GUTI_PIECE_THEMES: GutiPieceTheme[] = [
 export const DEFAULT_THEME_PREFS: ThemePreferences = {
   carromBoard: 'classic',
   carromCoins: 'classic',
+  carromStriker: 'classic',
   gutiBoard: 'classic',
   gutiPieces: 'classic',
 };
@@ -504,6 +542,9 @@ export function loadThemePrefs(): ThemePreferences {
       carromCoins: CARROM_COIN_THEMES.some((t) => t.id === parsed.carromCoins)
         ? parsed.carromCoins!
         : DEFAULT_THEME_PREFS.carromCoins,
+      carromStriker: CARROM_STRIKERS.some((t) => t.id === parsed.carromStriker)
+        ? parsed.carromStriker!
+        : DEFAULT_THEME_PREFS.carromStriker,
       gutiBoard: GUTI_BOARD_THEMES.some((t) => t.id === parsed.gutiBoard)
         ? parsed.gutiBoard!
         : DEFAULT_THEME_PREFS.gutiBoard,
@@ -530,6 +571,10 @@ export function getCarromBoardTheme(id: CarromBoardThemeId): CarromBoardTheme {
 
 export function getCarromCoinTheme(id: CarromCoinThemeId): CarromCoinTheme {
   return CARROM_COIN_THEMES.find((t) => t.id === id) ?? CARROM_COIN_THEMES[0];
+}
+
+export function getCarromStriker(id: CarromStrikerId): CarromStrikerProfile {
+  return CARROM_STRIKERS.find((s) => s.id === id) ?? CARROM_STRIKERS[0];
 }
 
 export function getGutiBoardTheme(id: GutiBoardThemeId): GutiBoardTheme {

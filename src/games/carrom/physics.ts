@@ -294,7 +294,7 @@ export function stepCarromPhysics(
   callbacks?: SimStepCallbacks
 ): boolean {
   const dt = Math.min(0.032, Math.max(0.001, dtRaw));
-  const substeps = 6;
+  const substeps = 8;
   const subDt = dt / substeps;
   const frictionPerSec = 0.29; // Silkier talcum-powdered birch glide
   const dampFactor = Math.pow(frictionPerSec, subDt);
@@ -786,20 +786,53 @@ export function computeAimPreview(
   dirX: number,
   dirY: number,
   coins: ReadonlyArray<CarromCoin>
-): { hitX: number; hitY: number; hitCoin: CarromCoin | null; deflectionX: number; deflectionY: number } {
+): {
+  hitX: number;
+  hitY: number;
+  hitCoin: CarromCoin | null;
+  deflectionX: number;
+  deflectionY: number;
+  bounceX: number;
+  bounceY: number;
+} {
   const len = Math.hypot(dirX, dirY);
   if (len < 1e-4) {
-    return { hitX: sx, hitY: sy, hitCoin: null, deflectionX: 0, deflectionY: 0 };
+    return { hitX: sx, hitY: sy, hitCoin: null, deflectionX: 0, deflectionY: 0, bounceX: 0, bounceY: 0 };
   }
   const ux = dirX / len;
   const uy = dirY / len;
 
-  // Distance to inner walls
+  // Distance to inner walls + remember which wall was struck for rebound preview
   let tBest = 1000;
-  if (ux > 0) tBest = Math.min(tBest, (INNER_MAX - STRIKER_R - sx) / ux);
-  if (ux < 0) tBest = Math.min(tBest, (INNER_MIN + STRIKER_R - sx) / ux);
-  if (uy > 0) tBest = Math.min(tBest, (INNER_MAX - STRIKER_R - sy) / uy);
-  if (uy < 0) tBest = Math.min(tBest, (INNER_MIN + STRIKER_R - sy) / uy);
+  let hitWallAxis: 'x' | 'y' | null = null;
+  if (ux > 0) {
+    const t = (INNER_MAX - STRIKER_R - sx) / ux;
+    if (t < tBest) {
+      tBest = t;
+      hitWallAxis = 'x';
+    }
+  }
+  if (ux < 0) {
+    const t = (INNER_MIN + STRIKER_R - sx) / ux;
+    if (t < tBest) {
+      tBest = t;
+      hitWallAxis = 'x';
+    }
+  }
+  if (uy > 0) {
+    const t = (INNER_MAX - STRIKER_R - sy) / uy;
+    if (t < tBest) {
+      tBest = t;
+      hitWallAxis = 'y';
+    }
+  }
+  if (uy < 0) {
+    const t = (INNER_MIN + STRIKER_R - sy) / uy;
+    if (t < tBest) {
+      tBest = t;
+      hitWallAxis = 'y';
+    }
+  }
 
   let hitCoin: CarromCoin | null = null;
   const sumR = STRIKER_R + COIN_R;
@@ -817,6 +850,7 @@ export function computeAimPreview(
     if (t > 2 && t < tBest) {
       tBest = t;
       hitCoin = c;
+      hitWallAxis = null;
     }
   }
 
@@ -833,5 +867,8 @@ export function computeAimPreview(
     deflectionY = ny / nLen;
   }
 
-  return { hitX, hitY, hitCoin, deflectionX, deflectionY };
+  const bounceX = hitWallAxis === 'x' ? -ux : hitWallAxis === 'y' ? ux : 0;
+  const bounceY = hitWallAxis === 'y' ? -uy : hitWallAxis === 'x' ? uy : 0;
+
+  return { hitX, hitY, hitCoin, deflectionX, deflectionY, bounceX, bounceY };
 }

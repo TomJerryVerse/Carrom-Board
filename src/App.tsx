@@ -8,8 +8,8 @@ import {
   ArrowLeft,
   BookOpen,
   Clock,
+  Crosshair,
   Eye,
-  Palette,
   RotateCcw,
   Undo2,
   Users,
@@ -38,7 +38,6 @@ import { F4TAvatar, F4TName } from './components/F4TIdentity';
 import { LobbyPanel } from './components/LobbyPanel';
 import { ResultModal } from './components/ResultModal';
 import { RulesModal } from './components/RulesModal';
-import { ThemePickerModal } from './components/ThemePickerModal';
 import {
   applyGuti3Move,
   chooseGuti3BotMove,
@@ -94,6 +93,7 @@ function createDefaultSettings(): RoomSettings {
     carromFlipView: true,
     carromPlayerCount: 4,
     carromMatchMode: 'match25',
+    carromAimGuideEnabled: true,
     turnTimerEnabled: true,
     botDifficulty: 'medium',
   };
@@ -168,7 +168,6 @@ export default function App() {
   const [undoCount, setUndoCount] = useState<number>(0);
   const [turnSecondsLeft, setTurnSecondsLeft] = useState<number>(TURN_TIMER_SEC);
   const [showResultModal, setShowResultModal] = useState<boolean>(false);
-  const [themeOpen, setThemeOpen] = useState<boolean>(false);
   const [themePrefs, setThemePrefs] = useState<ThemePreferences>(() => loadThemePrefs());
 
   const handleThemeChange = useCallback((patch: Partial<ThemePreferences>) => {
@@ -1204,7 +1203,7 @@ export default function App() {
   useEffect(() => {
     if (!turnTimerRunning) return;
     if (turnSecondsLeft >= 1 && turnSecondsLeft <= 5) {
-      sound.playSelect();
+      sound.playTick();
     }
   }, [turnTimerRunning, turnSecondsLeft]);
 
@@ -2103,6 +2102,36 @@ export default function App() {
         )}
 
         <div className="flex items-center gap-1 shrink-0">
+          {effectiveScreen === 'PLAYING' && activeGameId === 'carrom' && isHost && (
+            <button
+              type="button"
+              onClick={() => {
+                const nextAim = lobby.settings.carromAimGuideEnabled === false;
+                handleUpdateSettings({ carromAimGuideEnabled: nextAim });
+                showBanner({
+                  text: nextAim ? 'Aim guide enabled' : 'Aim guide disabled',
+                  tone: nextAim ? 'emerald' : 'gold',
+                });
+              }}
+              title={
+                lobby.settings.carromAimGuideEnabled !== false
+                  ? 'Turn off aim guide (Host)'
+                  : 'Turn on aim guide (Host)'
+              }
+              aria-label={
+                lobby.settings.carromAimGuideEnabled !== false
+                  ? 'Turn off aim guide'
+                  : 'Turn on aim guide'
+              }
+              className={`w-7 h-7 rounded-md border flex items-center justify-center cursor-pointer transition ${
+                lobby.settings.carromAimGuideEnabled !== false
+                  ? 'bg-[#11352c] border-[#215245] text-[#34c77b] hover:border-[#e8b838]'
+                  : 'bg-[#441b19] border-[#7c302c] text-[#fca5a5] hover:border-[#ef4444]'
+              }`}
+            >
+              <Crosshair className="w-3.5 h-3.5" />
+            </button>
+          )}
           {effectiveScreen === 'PLAYING' && activeGameId === 'carrom' && !carromState.practiceMode && isHost && (
             <button
               type="button"
@@ -2114,20 +2143,6 @@ export default function App() {
               <RotateCcw className="w-3.5 h-3.5" />
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => setThemeOpen(true)}
-            className={`h-7 rounded-md bg-[#11352c] border border-[#215245] text-[#d6e4dc] hover:text-[#e8b838] hover:border-[#e8b838] text-[11px] font-semibold whitespace-nowrap inline-flex items-center justify-center gap-1 cursor-pointer ${
-              effectiveScreen === 'PLAYING' ? 'w-7 px-0' : 'px-2'
-            }`}
-            aria-label="Choose board and piece design"
-            title="Board & Guti styles"
-          >
-            <Palette className="w-3.5 h-3.5" />
-            {effectiveScreen !== 'PLAYING' && (
-              <span className="hidden sm:inline">Style</span>
-            )}
-          </button>
           <button
             type="button"
             onClick={() =>
@@ -2247,31 +2262,42 @@ export default function App() {
                       referrerPolicy="no-referrer"
                       className="w-20 h-20 object-contain drop-shadow-[0_8px_18px_rgba(0,0,0,0.4)]"
                     />
-                    <div className="flex flex-col items-center gap-1">
+                    <div className="flex flex-col items-center gap-1.5 w-full">
                       <h2 className="text-xl font-bold text-[#f4f1e8]">
                         {GAME_META[lobby.gameId].title}
                       </h2>
-                      <div className="flex items-center justify-center gap-1 text-[13px] font-semibold leading-[18px] text-[#d6e4dc]">
-                        <span className="inline-flex h-[18px] items-center leading-[18px]">
-                          by
+                      <div className="flex flex-col items-center gap-0.5 text-[12px] font-semibold leading-[16px] text-[#d6e4dc]">
+                        <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#8cb8a8]">
+                          Hosted by
                         </span>
                         <F4TName
                           userId={lobby.ownerId}
                           fallbackLabel="Owner"
                           inFree4Talk={inFree4Talk}
-                          widthClass="w-[96px]"
+                          widthClass="w-[180px]"
                           fontSize="13px"
                           fontWeight="700"
                           lineHeight="18px"
                           color="#E8B838"
-                          textAlign="left"
+                          textAlign="center"
                         />
                       </div>
-                      <div className="text-xs text-[#b4cabf] tabular-nums">
-                        {lobby.seats.filter((s) => s.kind !== 'empty').length}/2 seated
-                        <span aria-hidden="true" className="mx-1.5 text-[#4a806f]">·</span>
-                        {lobby.screen === 'PLAYING' ? 'Playing' : 'Lobby'}
-                      </div>
+                      {(() => {
+                        const totalSeats =
+                          lobby.gameId === 'carrom'
+                            ? lobby.settings.carromPlayerCount ?? lobby.seats.length
+                            : 2;
+                        const seatedCount = lobby.seats
+                          .slice(0, totalSeats)
+                          .filter((s) => s.kind !== 'empty').length;
+                        return (
+                          <div className="text-xs text-[#b4cabf] tabular-nums">
+                            {seatedCount}/{totalSeats} seated
+                            <span aria-hidden="true" className="mx-1.5 text-[#4a806f]">·</span>
+                            {lobby.screen === 'PLAYING' ? 'Playing' : 'Lobby'}
+                          </div>
+                        );
+                      })()}
                     </div>
 
                     <button
@@ -2296,170 +2322,73 @@ export default function App() {
                 )}
               </div>
             ) : (
-              /* Owner (in Free4Talk) OR Standalone mode */
-              <>
-                {(() => {
-                  const controlsContent = !inFree4Talk ? (
-                    <div
-                      onClick={(e) => e.stopPropagation()}
-                      className={
-                        IS_SINGLE_GAME
-                          ? 'w-full rounded-xl bg-[#0b2720] border border-[#1f4d41] p-2.5 flex flex-col items-center gap-2'
-                          : 'mx-auto rounded-2xl bg-[#11352c] border border-[#205245] p-2 sm:px-3.5 sm:py-2 shadow-[0_8px_22px_rgba(0,0,0,0.28)] flex flex-wrap items-center justify-center gap-2.5'
-                      }
-                    >
-                      <div
-                        className={`inline-flex items-center gap-2 text-xs ${
-                          IS_SINGLE_GAME ? 'w-full justify-between' : ''
-                        }`}
-                      >
-                        <span className="text-[#b4cabf] font-semibold pl-1">Bot</span>
-                        <div
-                          className={`inline-flex items-center gap-1 p-0.5 rounded-lg bg-[#081f19] border border-[#1f4d41] ${
-                            IS_SINGLE_GAME ? 'flex-1' : ''
-                          }`}
-                        >
-                          {(['easy', 'medium', 'hard'] as BotDifficulty[]).map((lvl) => (
-                            <button
-                              key={lvl}
-                              type="button"
-                              onClick={() => setSoloDifficulty(lvl)}
-                              className={`min-h-[32px] px-2.5 sm:px-3 rounded-md font-bold capitalize transition whitespace-nowrap cursor-pointer ${
-                                IS_SINGLE_GAME ? 'flex-1' : ''
-                              } ${
-                                soloDifficulty === lvl
-                                  ? 'bg-[#34c77b] text-[#071f1a]'
-                                  : 'text-[#b4cabf] hover:text-[#f4f1e8]'
-                              }`}
-                            >
-                              {lvl}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-                  ) : null;
-
+              /* Owner (in Free4Talk) OR Standalone / AI Studio Preview — identical clean design */
+              <div
+                className={
+                  IS_SINGLE_GAME
+                    ? 'w-full max-w-[360px] mx-auto grid grid-cols-1 gap-4'
+                    : 'grid grid-cols-1 sm:grid-cols-3 gap-4 items-stretch'
+                }
+              >
+                {GAME_ORDER.map((id) => {
+                  const meta = GAME_META[id];
+                  const selected = selectedTitleGame === id;
                   return (
-                    <>
-                      {!IS_SINGLE_GAME && controlsContent && (
-                        <div className="flex justify-center w-full">{controlsContent}</div>
+                    <article
+                      key={id}
+                      onClick={() => setSelectedTitleGame(id)}
+                      className={`rounded-2xl bg-[#11352c] border p-5 transition flex flex-col items-center text-center gap-4 cursor-pointer ${
+                        selected
+                          ? 'border-[#e8b838] shadow-[0_12px_30px_rgba(0,0,0,0.34)]'
+                          : 'border-[#205245] hover:border-[#307462]'
+                      }`}
+                    >
+                      <img
+                        src={GAME_LOGO_SRC[id]}
+                        alt={`${meta.title} logo`}
+                        width={108}
+                        height={108}
+                        referrerPolicy="no-referrer"
+                        className="w-24 h-24 sm:w-28 sm:h-28 object-contain drop-shadow-[0_10px_22px_rgba(0,0,0,0.42)]"
+                      />
+
+                      <h2 className="text-xl font-bold text-[#f4f1e8] tracking-tight">
+                        {meta.title}
+                      </h2>
+                      {id === 'carrom' && (
+                        <p className="text-[11px] font-medium text-[#9fc0b2] -mt-2.5">
+                          Official Rules · 25 Pts / 8 Boards
+                        </p>
                       )}
 
-                      {/* Clean Game Card(s) */}
-                      <div
-                        className={
-                          IS_SINGLE_GAME
-                            ? 'w-full max-w-[360px] mx-auto grid grid-cols-1 gap-4'
-                            : 'grid grid-cols-1 sm:grid-cols-3 gap-4 items-stretch'
-                        }
-                      >
-                        {GAME_ORDER.map((id) => {
-                          const meta = GAME_META[id];
-                          const selected = selectedTitleGame === id;
-                          return (
-                            <article
-                              key={id}
-                              onClick={() => setSelectedTitleGame(id)}
-                              className={`rounded-2xl bg-[#11352c] border p-5 transition flex flex-col items-center text-center gap-4 cursor-pointer ${
-                                selected
-                                  ? 'border-[#e8b838] shadow-[0_12px_30px_rgba(0,0,0,0.34)]'
-                                  : 'border-[#205245] hover:border-[#307462]'
-                              }`}
-                            >
-                              <img
-                                src={GAME_LOGO_SRC[id]}
-                                alt={`${meta.title} logo`}
-                                width={108}
-                                height={108}
-                                referrerPolicy="no-referrer"
-                                className="w-24 h-24 sm:w-28 sm:h-28 object-contain drop-shadow-[0_10px_22px_rgba(0,0,0,0.42)]"
-                              />
-
-                              <h2 className="text-xl font-bold text-[#f4f1e8] tracking-tight">
-                                {meta.title}
-                              </h2>
-                              {id === 'carrom' && (
-                                <p className="text-[11px] font-medium text-[#9fc0b2] -mt-2.5">
-                                  Official Rules · 25 Pts / 8 Boards
-                                </p>
-                              )}
-
-                              {IS_SINGLE_GAME && controlsContent}
-
-                              <div className="w-full mt-auto flex flex-col gap-2">
-                                {inFree4Talk && isRoomOwner ? (
-                                  <div className="flex flex-col gap-2">
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleCreateFriendsRoom(id);
-                                      }}
-                                      className="w-full min-h-[44px] px-4 rounded-xl bg-[#e8b838] text-[#161512] font-bold text-sm hover:brightness-105 transition whitespace-nowrap cursor-pointer"
-                                    >
-                                      + Create Match
-                                    </button>
-                                    {id === 'carrom' && (
-                                      <button
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          handleStartPractice();
-                                        }}
-                                        className="w-full min-h-[38px] px-3 rounded-xl bg-[#0b2720] border border-[#225446] text-[#b4cabf] font-semibold text-xs hover:text-[#f4f1e8] hover:border-[#e8b838] transition whitespace-nowrap cursor-pointer"
-                                      >
-                                        Practice Mode
-                                      </button>
-                                    )}
-                                  </div>
-                                ) : (
-                                  <div className="flex flex-col gap-2">
-                                    <div className="flex gap-2">
-                                      <button
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          handleStartSolo(id);
-                                        }}
-                                        className="flex-1 min-h-[44px] px-3 rounded-xl bg-[#e8b838] text-[#161512] font-bold text-xs sm:text-sm hover:brightness-105 transition whitespace-nowrap cursor-pointer"
-                                      >
-                                        vs Bot
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          handleStartLocal2P(id);
-                                        }}
-                                        className="flex-1 min-h-[44px] px-3 rounded-xl bg-[#17463a] border border-[#2b6b5a] text-[#f4f1e8] font-semibold text-xs sm:text-sm hover:bg-[#1f594a] transition whitespace-nowrap cursor-pointer"
-                                      >
-                                        Local 2P
-                                      </button>
-                                    </div>
-                                    {id === 'carrom' && (
-                                      <button
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          handleStartPractice();
-                                        }}
-                                        className="w-full min-h-[36px] px-3 rounded-xl bg-[#0b2720] border border-[#225446] text-[#b4cabf] font-semibold text-xs hover:text-[#f4f1e8] hover:border-[#e8b838] transition whitespace-nowrap cursor-pointer"
-                                      >
-                                        Practice Mode
-                                      </button>
-                                    )}
-                                  </div>
-                                )}
-                              </div>
-                            </article>
-                          );
-                        })}
+                      <div className="w-full mt-auto flex flex-col gap-2">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleCreateFriendsRoom(id);
+                          }}
+                          className="w-full min-h-[44px] px-4 rounded-xl bg-[#e8b838] text-[#161512] font-bold text-sm hover:brightness-105 transition whitespace-nowrap cursor-pointer"
+                        >
+                          + Create Match
+                        </button>
+                        {id === 'carrom' && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleStartPractice();
+                            }}
+                            className="w-full min-h-[38px] px-3 rounded-xl bg-[#0b2720] border border-[#225446] text-[#b4cabf] font-semibold text-xs hover:text-[#f4f1e8] hover:border-[#e8b838] transition whitespace-nowrap cursor-pointer"
+                          >
+                            Practice Mode
+                          </button>
+                        )}
                       </div>
-                    </>
+                    </article>
                   );
-                })()}
-              </>
+                })}
+              </div>
             )}
           </div>
         </main>
@@ -2556,6 +2485,9 @@ export default function App() {
                 matchMode={lobby.settings.carromMatchMode}
                 turnSecondsLeft={turnTimerRunning ? turnSecondsLeft : null}
                 turnTimerTotal={TURN_TIMER_SEC}
+                aimGuideEnabled={lobby.settings.carromAimGuideEnabled !== false}
+                strikerId={themePrefs.carromStriker ?? 'classic'}
+                onStrikerChange={(id) => handleThemeChange({ carromStriker: id })}
                 flipForP2={lobby.settings.carromFlipView && playMode === 'friends'}
                 boardThemeId={themePrefs.carromBoard}
                 coinThemeId={themePrefs.carromCoins}
@@ -2601,16 +2533,6 @@ export default function App() {
       {/* Rules Modal */}
       {rulesOpenFor !== null && (
         <RulesModal gameId={rulesOpenFor} onClose={() => setRulesOpenFor(null)} />
-      )}
-
-      {/* Board & Guti Style Picker */}
-      {themeOpen && (
-        <ThemePickerModal
-          initialTab={effectiveScreen === 'TITLE' ? selectedTitleGame : activeGameId}
-          prefs={themePrefs}
-          onChange={handleThemeChange}
-          onClose={() => setThemeOpen(false)}
-        />
       )}
     </div>
   );
