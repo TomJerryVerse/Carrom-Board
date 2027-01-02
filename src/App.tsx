@@ -95,7 +95,7 @@ function createDefaultSettings(): RoomSettings {
     guti16ForcedCapture: false,
     carromFlipView: true,
     carromPlayerCount: 2,
-    carromMatchMode: 'match25',
+    carromMatchMode: 'freestyle',
     carromAimGuideEnabled: true,
     turnTimerEnabled: true,
     botDifficulty: 'medium',
@@ -1401,9 +1401,6 @@ export default function App() {
     const seatCount: 2 | 4 = gameId === 'carrom' ? settings.carromPlayerCount : 2;
     const seats = makeEmptySeats(seatCount);
     if (ownerId) seats[0] = { slot: 0, kind: 'human', userId: ownerId };
-    if (gameId === 'carrom' && seatCount === 2) {
-      seats[1] = { slot: 1, kind: 'bot', botDifficulty: settings.botDifficulty };
-    }
     const freshLobby: LobbyState = {
       active: true,
       ownerId,
@@ -2653,7 +2650,7 @@ export default function App() {
                       </h2>
                       {id === 'carrom' && (
                         <p className="text-[11px] font-medium text-[#9fc0b2] -mt-2.5">
-                          Official Rules · 25 Pts / 8 Boards
+                          Built by Tom &amp; Jerry
                         </p>
                       )}
 
