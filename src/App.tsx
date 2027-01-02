@@ -1981,13 +1981,17 @@ export default function App() {
     return (
       <div
         key={team}
-        className={`select-none flex items-center gap-1.5 sm:gap-2 pl-1 pr-2 sm:pl-1.5 sm:pr-2.5 py-0.5 rounded-full border transition-all duration-200 shrink-0 ${
+        className={`select-none flex items-center gap-1 sm:gap-2 pl-0.5 pr-1.5 sm:pl-1.5 sm:pr-2.5 py-0.5 rounded-full border transition-all duration-200 shrink-0 ${
           isTurn
             ? 'bg-gradient-to-b from-[#174a3c] to-[#0d2e25] border-[#e8b838] shadow-[0_0_0_1px_rgba(232,184,56,0.22),0_0_14px_rgba(232,184,56,0.28)]'
             : 'bg-gradient-to-b from-[#0e3228] to-[#08201a] border-[#2c6655]/85'
         }`}
       >
-        <div className="flex items-center gap-1 shrink-0">
+        <div
+          className={`flex items-center shrink-0 ${
+            carromSeatCount === 4 ? '-space-x-1.5 sm:space-x-0 sm:gap-1' : 'gap-1'
+          }`}
+        >
           {teamSeats.map((slot) => {
             const seat = lobby.seats[slot];
             const isSeatTurn =
@@ -1996,7 +2000,7 @@ export default function App() {
               <div
                 key={slot}
                 className={`relative shrink-0 flex items-center justify-center ${
-                  !isSeatTurn && carromSeatCount === 4 ? 'opacity-75' : ''
+                  isSeatTurn ? 'z-10' : carromSeatCount === 4 ? 'opacity-75' : ''
                 }`}
               >
                 {isSeatTurn && turnTimerRunning && (
@@ -2116,7 +2120,7 @@ export default function App() {
     effectiveScreen === 'PLAYING' ? (
       activeGameId === 'carrom' ? (
         carromState.practiceMode ? (
-          <div className="flex items-center justify-center gap-2 min-w-0">
+          <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 min-w-0">
             <span className="h-7 px-3 rounded-full bg-[#17473a] border border-[#e8b838] text-[11px] font-bold text-[#e8b838] inline-flex items-center gap-1.5 whitespace-nowrap">
               Practice Mode
             </span>
@@ -2291,7 +2295,9 @@ export default function App() {
               width={20}
               height={20}
               referrerPolicy="no-referrer"
-              className="w-5 h-5 rounded-full object-contain shrink-0"
+              className={`w-5 h-5 rounded-full object-contain shrink-0 ${
+                isCarromLiveHud ? 'hidden sm:block' : ''
+              }`}
             />
           )}
           <span
@@ -2317,17 +2323,6 @@ export default function App() {
         )}
 
         <div className="flex items-center gap-1 shrink-0">
-          {isCarromLiveHud && lobby.spectatorIds.length > 0 && (
-            <div
-              className="hidden sm:flex items-center gap-1 h-7 px-1.5 rounded-md bg-[#11352c] border border-[#215245] text-[#9fc0b2] text-[10px] font-bold tabular-nums shrink-0"
-              aria-label={`${lobby.spectatorIds.length} viewing`}
-              title={`${lobby.spectatorIds.length} ${lobby.spectatorIds.length === 1 ? 'viewer' : 'viewers'}`}
-            >
-              <Eye className="w-3 h-3 text-[#8cb8a8] shrink-0" aria-hidden="true" />
-              {lobby.spectatorIds.length}
-            </div>
-          )}
-
           <div ref={settingsMenuRef} className="relative">
             <button
               type="button"
@@ -2555,62 +2550,70 @@ export default function App() {
                       referrerPolicy="no-referrer"
                       className="w-20 h-20 object-contain drop-shadow-[0_8px_18px_rgba(0,0,0,0.4)]"
                     />
-                    <div className="flex flex-col items-center gap-1.5 w-full">
-                      <h2 className="text-xl font-bold text-[#f4f1e8]">
-                        {GAME_META[lobby.gameId].title}
-                      </h2>
-                      <div className="flex flex-col items-center gap-0.5 text-[12px] font-semibold leading-[16px] text-[#d6e4dc]">
-                        <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#8cb8a8]">
-                          Hosted by
-                        </span>
-                        <F4TName
-                          userId={lobby.ownerId}
-                          fallbackLabel="Owner"
-                          inFree4Talk={inFree4Talk}
-                          widthClass="w-[180px]"
-                          fontSize="13px"
-                          fontWeight="700"
-                          lineHeight="18px"
-                          color="#E8B838"
-                          textAlign="center"
-                        />
-                      </div>
-                      {(() => {
-                        const totalSeats =
-                          lobby.gameId === 'carrom'
-                            ? lobby.settings.carromPlayerCount ?? lobby.seats.length
-                            : 2;
-                        const seatedCount = lobby.seats
-                          .slice(0, totalSeats)
-                          .filter((s) => s.kind !== 'empty').length;
-                        return (
-                          <div className="text-xs text-[#b4cabf] tabular-nums">
-                            {seatedCount}/{totalSeats} seated
-                            <span aria-hidden="true" className="mx-1.5 text-[#4a806f]">·</span>
-                            {lobby.screen === 'PLAYING' ? 'Playing' : 'Lobby'}
+                    {(() => {
+                      const totalSeats =
+                        lobby.gameId === 'carrom'
+                          ? lobby.settings.carromPlayerCount ?? lobby.seats.length
+                          : 2;
+                      const seatedCount = lobby.seats
+                        .slice(0, totalSeats)
+                        .filter((s) => s.kind !== 'empty').length;
+                      const isRoomFull = seatedCount >= totalSeats;
+                      return (
+                        <>
+                          <div className="flex flex-col items-center gap-1.5 w-full">
+                            <h2 className="text-xl font-bold text-[#f4f1e8]">
+                              {GAME_META[lobby.gameId].title}
+                            </h2>
+                            <div className="flex flex-col items-center gap-0.5 text-[12px] font-semibold leading-[16px] text-[#d6e4dc]">
+                              <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#8cb8a8]">
+                                Hosted by
+                              </span>
+                              <F4TName
+                                userId={lobby.ownerId}
+                                fallbackLabel="Owner"
+                                inFree4Talk={inFree4Talk}
+                                widthClass="w-[180px]"
+                                fontSize="13px"
+                                fontWeight="700"
+                                lineHeight="18px"
+                                color="#E8B838"
+                                textAlign="center"
+                              />
+                            </div>
+                            <div className="text-xs text-[#b4cabf] tabular-nums">
+                              {seatedCount}/{totalSeats} seated
+                              <span aria-hidden="true" className="mx-1.5 text-[#4a806f]">·</span>
+                              {lobby.screen === 'PLAYING' ? 'Playing' : 'Lobby'}
+                            </div>
                           </div>
-                        );
-                      })()}
-                    </div>
 
-                    <button
-                      type="button"
-                      disabled={activeKickRemainingSec > 0}
-                      onClick={handleGuestJoinRoom}
-                      className="w-full min-h-[44px] px-5 rounded-xl bg-[#e8b838] text-[#161512] font-bold text-sm hover:brightness-105 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer inline-flex items-center justify-center gap-2"
-                    >
-                      {activeKickRemainingSec > 0 ? (
-                        <>
-                          <Clock className="w-4 h-4" />
-                          Rejoin in {activeKickRemainingSec}s
+                          <button
+                            type="button"
+                            disabled={activeKickRemainingSec > 0}
+                            onClick={handleGuestJoinRoom}
+                            className="w-full min-h-[44px] px-5 rounded-xl bg-[#e8b838] text-[#161512] font-bold text-sm hover:brightness-105 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer inline-flex items-center justify-center gap-2"
+                          >
+                            {activeKickRemainingSec > 0 ? (
+                              <>
+                                <Clock className="w-4 h-4" />
+                                Rejoin in {activeKickRemainingSec}s
+                              </>
+                            ) : isRoomFull ? (
+                              <>
+                                <Eye className="w-4 h-4" />
+                                Watch Match
+                              </>
+                            ) : (
+                              <>
+                                <Users className="w-4 h-4" />
+                                Join Room
+                              </>
+                            )}
+                          </button>
                         </>
-                      ) : (
-                        <>
-                          <Users className="w-4 h-4" />
-                          Join Room
-                        </>
-                      )}
-                    </button>
+                      );
+                    })()}
                   </>
                 )}
               </div>
@@ -2735,9 +2738,29 @@ export default function App() {
             <div className="shrink-0 flex items-center justify-center text-xs font-bold leading-[16px] text-[#e8b838] fade-in-slide">
               {activeWinner === 'draw' ? 'Match Drawn' : 'Winning Move!'}
             </div>
-          ) : playMode === 'friends' && mySlot === null ? (
-            <div className="shrink-0 flex items-center justify-center text-[11px] font-semibold leading-[15px] text-[#b4cabf]">
-              Spectating
+          ) : lobby.spectatorIds.length > 0 ? (
+            <div
+              className="shrink-0 h-5 px-1.5 rounded-full bg-[#0b2720]/88 border border-[#1f5042]/90 inline-flex items-center gap-1"
+              aria-label={`${lobby.spectatorIds.length} watching`}
+              title={`${lobby.spectatorIds.length} watching`}
+            >
+              <Eye className="w-3 h-3 text-[#8cb8a8] shrink-0" aria-hidden="true" />
+              <div className="flex items-center -space-x-1.5">
+                {lobby.spectatorIds.slice(0, 5).map((uid) => (
+                  <F4TAvatar
+                    key={uid}
+                    userId={uid}
+                    inFree4Talk={inFree4Talk && playMode === 'friends'}
+                    sizeClass="w-3.5 h-3.5"
+                    ringClass="ring-1 ring-[#0b2720]"
+                  />
+                ))}
+              </div>
+              {lobby.spectatorIds.length > 5 && (
+                <span className="text-[9px] font-bold text-[#9fc0b2] tabular-nums leading-none pl-0.5">
+                  +{lobby.spectatorIds.length - 5}
+                </span>
+              )}
             </div>
           ) : null}
 
@@ -2811,7 +2834,7 @@ export default function App() {
           carromBoardBreakdown={carromState.lastBoardBreakdown}
           carromMatchWinner={carromMatchWinner}
           rematchLabel={
-            isCarromMatch25
+            isCarromMatch25 || isCarromFreestyle
               ? carromMatchWinner === null
                 ? 'Next Board'
                 : 'New Match'

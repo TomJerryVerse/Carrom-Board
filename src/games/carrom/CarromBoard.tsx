@@ -172,7 +172,18 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
   const [aimingCancelZone, setAimingCancelZone] = useState<boolean>(false);
   const [isAnimating, setIsAnimating] = useState<boolean>(false);
 
-  const isFlipped = playerCount === 2 && flipForP2 && mySlot === 1;
+  const viewSeat: number | null =
+    flipForP2 && mySeat !== null && mySeat !== undefined
+      ? mySeat
+      : flipForP2 && mySlot !== null
+      ? mySlot
+      : null;
+  const viewSide = viewSeat !== null ? sideForSeat(viewSeat, playerCount) : 'south';
+  const viewQuarterTurns: 0 | 1 | 2 | 3 =
+    viewSide === 'east' ? 1 : viewSide === 'north' ? 2 : viewSide === 'west' ? 3 : 0;
+  // Keep slider left-to-right visually along whichever side sits at the bottom
+  const invertSlider =
+    activeSide === 'east' || activeSide === 'north';
 
   // Reset shot dedupe on fresh matches (e.g., after Host reload or rematch)
   useEffect(() => {
@@ -219,9 +230,10 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
     const scale = canvas.width / BOARD_SIZE;
     ctx.scale(scale, scale);
 
-    if (isFlipped) {
-      ctx.translate(BOARD_SIZE, BOARD_SIZE);
-      ctx.rotate(Math.PI);
+    if (viewQuarterTurns !== 0) {
+      ctx.translate(CENTER, CENTER);
+      ctx.rotate(viewQuarterTurns * (Math.PI / 2));
+      ctx.translate(-CENTER, -CENTER);
     }
 
     const isClassicBoard = boardTheme.id === 'classic';
@@ -983,7 +995,7 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
     }
 
     ctx.restore();
-  }, [isFlipped, boardTheme, coinTheme, aimGuideEnabled, strikerId, strikerProfile, effectiveMaxSpeed, pullScale]);
+  }, [viewQuarterTurns, boardTheme, coinTheme, aimGuideEnabled, strikerId, strikerProfile, effectiveMaxSpeed, pullScale]);
 
   // Authoritative state sync: when host sends aim/gameover (pendingShot === null),
   // ALWAYS cancel any lingering Guest RAF animation and snap cleanly to the new turn!
@@ -1240,13 +1252,15 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
     const canvas = canvasRef.current;
     if (!canvas) return { x: CENTER, y: CENTER };
     const rect = canvas.getBoundingClientRect();
-    let x = ((e.clientX - rect.left) / rect.width) * BOARD_SIZE;
-    let y = ((e.clientY - rect.top) / rect.height) * BOARD_SIZE;
-    if (isFlipped) {
-      x = BOARD_SIZE - x;
-      y = BOARD_SIZE - y;
-    }
-    return { x, y };
+    const sx = ((e.clientX - rect.left) / rect.width) * BOARD_SIZE;
+    const sy = ((e.clientY - rect.top) / rect.height) * BOARD_SIZE;
+    const dx = sx - CENTER;
+    const dy = sy - CENTER;
+    // Exact inverse of ctx.rotate(viewQuarterTurns * Math.PI / 2)
+    if (viewQuarterTurns === 1) return { x: CENTER + dy, y: CENTER - dx };
+    if (viewQuarterTurns === 2) return { x: CENTER - dx, y: CENTER - dy };
+    if (viewQuarterTurns === 3) return { x: CENTER - dy, y: CENTER + dx };
+    return { x: sx, y: sy };
   };
 
   const canAimNow =
@@ -1348,7 +1362,7 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
   const handleSliderChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!canAimNow) return;
     const rawNorm = parseFloat(e.target.value);
-    const norm = isFlipped ? 1 - rawNorm : rawNorm;
+    const norm = invertSlider ? 1 - rawNorm : rawNorm;
     const pos = findClosestClearBaselinePos(norm, activeSide, simStateRef.current.coins);
     simStateRef.current.striker.x = pos.x;
     simStateRef.current.striker.y = pos.y;
@@ -1357,7 +1371,7 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
     onStrikerMove(pos.norm);
   };
 
-  const displaySliderVal = isFlipped ? 1 - sliderNorm : sliderNorm;
+  const displaySliderVal = invertSlider ? 1 - sliderNorm : sliderNorm;
   const powerColor =
     powerPct > 78 ? 'bg-[#ef4444]' : powerPct > 45 ? 'bg-[#e8b838]' : 'bg-[#34c77b]';
 
