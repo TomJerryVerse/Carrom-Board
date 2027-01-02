@@ -204,7 +204,8 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
 
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const rect = canvas.getBoundingClientRect();
-    const targetPx = Math.max(240, Math.round(rect.width * dpr));
+    const cssSize = Math.min(rect.width, rect.height);
+    const targetPx = Math.max(240, Math.round(cssSize * dpr));
     if (canvas.width !== targetPx || canvas.height !== targetPx) {
       canvas.width = targetPx;
       canvas.height = targetPx;
@@ -1360,17 +1361,17 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
     powerPct > 78 ? 'bg-[#ef4444]' : powerPct > 45 ? 'bg-[#e8b838]' : 'bg-[#34c77b]';
 
   return (
-    <div className="flex flex-col items-center justify-center w-full h-full min-h-0 gap-1 sm:gap-1.5">
-      {/* Padded board stage with soft velvet arena spotlight */}
-      <div className="flex-1 min-h-0 w-full flex items-center justify-center p-1 sm:p-2">
-        <div className="relative h-full max-h-[480px] sm:max-h-[500px] w-auto max-w-full aspect-square compact-board-wrap">
+    <div className="flex flex-col items-center justify-center w-full h-full min-h-0 gap-2 sm:gap-2.5">
+      {/* Padded board stage with strict 1:1 square sizing on every screen ratio */}
+      <div className="flex-1 min-h-0 w-full flex items-center justify-center p-1 sm:p-2 [container-type:size]">
+        <div className="relative w-[min(100cqw,100cqh,500px)] h-[min(100cqw,100cqh,500px)] aspect-square shrink-0 compact-board-wrap">
           {/* Subtle radial arena glow behind wood frame */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -inset-6 rounded-full bg-[radial-gradient(circle,rgba(232,184,56,0.10)_0%,rgba(20,76,60,0.22)_46%,rgba(8,31,26,0)_74%)]"
+            className="pointer-events-none absolute -inset-5 sm:-inset-6 rounded-full bg-[radial-gradient(circle,rgba(232,184,56,0.10)_0%,rgba(20,76,60,0.22)_46%,rgba(8,31,26,0)_74%)]"
           />
 
-          <div className="relative z-10 w-full h-full rounded-[34px] shadow-[0_24px_54px_rgba(0,0,0,0.58),0_0_0_1px_rgba(255,222,140,0.14)] overflow-hidden">
+          <div className="relative z-10 w-full h-full rounded-[7.714%] shadow-[0_20px_48px_rgba(0,0,0,0.58),0_0_0_1px_rgba(255,222,140,0.14)] overflow-hidden">
             <canvas
               ref={canvasRef}
               onPointerDown={handlePointerDown}

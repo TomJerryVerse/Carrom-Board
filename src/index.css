@@ -290,6 +290,7 @@ input[type='range'].carrom-slider::-moz-range-thumb {
     gap: 6px !important;
   }
   .compact-board-wrap {
+    max-width: calc(100dvh - 88px) !important;
     max-height: calc(100dvh - 88px) !important;
   }
 }

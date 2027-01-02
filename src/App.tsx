@@ -91,7 +91,7 @@ function createDefaultSettings(): RoomSettings {
     guti3Variant: 'slide',
     guti16ForcedCapture: false,
     carromFlipView: true,
-    carromPlayerCount: 4,
+    carromPlayerCount: 2,
     carromMatchMode: 'match25',
     carromAimGuideEnabled: true,
     turnTimerEnabled: true,
@@ -1359,6 +1359,9 @@ export default function App() {
     const seatCount: 2 | 4 = gameId === 'carrom' ? settings.carromPlayerCount : 2;
     const seats = makeEmptySeats(seatCount);
     if (ownerId) seats[0] = { slot: 0, kind: 'human', userId: ownerId };
+    if (gameId === 'carrom' && seatCount === 2) {
+      seats[1] = { slot: 1, kind: 'bot', botDifficulty: settings.botDifficulty };
+    }
     const freshLobby: LobbyState = {
       active: true,
       ownerId,
@@ -2350,7 +2353,7 @@ export default function App() {
       {banner && (
         <div
           key={banner.id}
-          className={`banner-anim pointer-events-none fixed left-1/2 top-[14%] sm:top-[18%] z-40 max-w-[94vw] px-4 py-2 rounded-xl border shadow-[0_10px_28px_rgba(0,0,0,0.45)] flex items-center justify-center gap-1.5 text-[13px] font-bold leading-[18px] ${
+          className={`banner-anim pointer-events-none fixed left-1/2 top-[52px] sm:top-[58px] z-40 max-w-[92vw] px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-xl border shadow-[0_10px_28px_rgba(0,0,0,0.45)] flex items-center justify-center gap-1.5 text-[12px] sm:text-[13px] font-bold leading-[18px] whitespace-nowrap ${
             banner.tone === 'crimson'
               ? 'bg-[#461817] border-[#a83b36] text-[#ffe5e3]'
               : banner.tone === 'gold'
