@@ -1,13 +1,12 @@
-import type { BotDifficulty, CarromState, PlayerSlot } from '../../types/game';
+import type { BotDifficulty, CarromState, PlayerSlot, SeatIndex } from '../../types/game';
 import {
-  BASELINE_MAX_X,
-  BASELINE_MIN_X,
   COIN_R,
   MAX_SHOT_SPEED,
   POCKETS,
   STRIKER_R,
-  baselineYForSlot,
+  baselinePointForNorm,
   isStrikerSpotClear,
+  sideForSeat,
 } from './physics';
 
 export interface CarromShotVector {
@@ -45,9 +44,12 @@ function segmentBlocked(
 export function chooseCarromBotShot(
   state: CarromState,
   botSlot: PlayerSlot,
-  difficulty: BotDifficulty = 'medium'
+  difficulty: BotDifficulty = 'medium',
+  activeSeat?: SeatIndex
 ): CarromShotVector {
-  const sy = baselineYForSlot(botSlot);
+  const playerCount = state.playerCount ?? 2;
+  const seat = activeSeat ?? state.activeSeat ?? botSlot;
+  const side = sideForSeat(seat, playerCount);
   const myColor = botSlot === 0 ? 'white' : 'black';
   const needCoverQueen =
     (botSlot === 0 && state.queenStatus === 'pending_0') ||
@@ -67,13 +69,14 @@ export function chooseCarromBotShot(
   let bestScore = -Infinity;
   let bestShot: CarromShotVector | null = null;
 
-  const sampleStep = difficulty === 'hard' ? 18 : 28;
-  const sampleXs: number[] = [];
-  for (let x = BASELINE_MIN_X; x <= BASELINE_MAX_X; x += sampleStep) {
-    if (isStrikerSpotClear(x, sy, state.coins)) sampleXs.push(x);
+  const steps = difficulty === 'hard' ? 22 : 14;
+  const samplePts: Array<{ x: number; y: number }> = [];
+  for (let i = 0; i <= steps; i++) {
+    const pt = baselinePointForNorm(i / steps, side);
+    if (isStrikerSpotClear(pt.x, pt.y, state.coins)) samplePts.push(pt);
   }
-  if (sampleXs.length === 0) {
-    sampleXs.push(state.striker.x);
+  if (samplePts.length === 0) {
+    samplePts.push({ x: state.striker.x, y: state.striker.y });
   }
 
   for (const target of targets) {
@@ -95,9 +98,9 @@ export function chooseCarromBotShot(
       const gx = target.x - pux * (COIN_R + STRIKER_R);
       const gy = target.y - puy * (COIN_R + STRIKER_R);
 
-      for (const sx of sampleXs) {
-        const svx = gx - sx;
-        const svy = gy - sy;
+      for (const sp of samplePts) {
+        const svx = gx - sp.x;
+        const svy = gy - sp.y;
         const sDist = Math.hypot(svx, svy);
         if (sDist < 22) continue;
 
@@ -109,7 +112,7 @@ export function chooseCarromBotShot(
         if (dot < 0.25) continue;
 
         // Striker-to-ghost path blocked?
-        if (segmentBlocked(sx, sy, gx, gy, state.coins, target.id, COIN_R + STRIKER_R * 0.85)) {
+        if (segmentBlocked(sp.x, sp.y, gx, gy, state.coins, target.id, COIN_R + STRIKER_R * 0.85)) {
           continue;
         }
 
@@ -120,9 +123,11 @@ export function chooseCarromBotShot(
           sDist * 0.08 +
           (target.color === 'queen' ? 28 : 0);
 
-        // Prefer forward shots away from bot's own pockets slightly
-        if (botSlot === 1 && suy > 0.2) score += 20;
-        if (botSlot === 0 && suy < -0.2) score += 20;
+        // Prefer forward shots away from bot's own baseline
+        if (side === 'south' && suy < -0.2) score += 20;
+        if (side === 'north' && suy > 0.2) score += 20;
+        if (side === 'east' && sux < -0.2) score += 20;
+        if (side === 'west' && sux > 0.2) score += 20;
 
         if (score > bestScore) {
           bestScore = score;
@@ -132,8 +137,8 @@ export function chooseCarromBotShot(
           );
           const speed = MAX_SHOT_SPEED * powerRatio;
           bestShot = {
-            sx,
-            sy,
+            sx: sp.x,
+            sy: sp.y,
             vx: sux * speed,
             vy: suy * speed,
           };
@@ -145,15 +150,23 @@ export function chooseCarromBotShot(
   // Fallback: hit closest target coin cleanly
   if (!bestShot) {
     const fallbackTarget = targets[0] ?? state.coins.find((c) => !c.pocketed);
-    const sx = sampleXs[Math.floor(sampleXs.length / 2)];
+    const sp = samplePts[Math.floor(samplePts.length / 2)];
     if (fallbackTarget) {
-      const dx = fallbackTarget.x - sx;
-      const dy = fallbackTarget.y - sy;
+      const dx = fallbackTarget.x - sp.x;
+      const dy = fallbackTarget.y - sp.y;
       const dist = Math.hypot(dx, dy) || 1;
       const speed = MAX_SHOT_SPEED * 0.68;
-      bestShot = { sx, sy, vx: (dx / dist) * speed, vy: (dy / dist) * speed };
+      bestShot = { sx: sp.x, sy: sp.y, vx: (dx / dist) * speed, vy: (dy / dist) * speed };
     } else {
-      bestShot = { sx, sy, vx: 0, vy: botSlot === 1 ? 820 : -820 };
+      const fv =
+        side === 'south'
+          ? { vx: 0, vy: -820 }
+          : side === 'north'
+          ? { vx: 0, vy: 820 }
+          : side === 'east'
+          ? { vx: -820, vy: 0 }
+          : { vx: 820, vy: 0 };
+      bestShot = { sx: sp.x, sy: sp.y, ...fv };
     }
   }
 

@@ -6,10 +6,15 @@ export type PlayMode = 'friends' | 'solo' | 'local';
 
 export type BotDifficulty = 'easy' | 'medium' | 'hard';
 
-export type PlayerSlot = 0 | 1; // 0 = Ivory/Gold (P1), 1 = Crimson/Dark (P2)
+export type PlayerSlot = 0 | 1; // 0 = Ivory/Gold/White (Team 1), 1 = Crimson/Dark/Black (Team 2)
+export type SeatIndex = 0 | 1 | 2 | 3; // 0=S(White), 1=E/N(Black), 2=N(White), 3=W(Black)
+
+export function teamOfSeat(seat: number): PlayerSlot {
+  return seat % 2 === 0 ? 0 : 1;
+}
 
 export interface SeatInfo {
-  slot: PlayerSlot;
+  slot: SeatIndex;
   kind: 'empty' | 'human' | 'bot';
   userId?: string;
   botDifficulty?: BotDifficulty;
@@ -19,6 +24,7 @@ export interface RoomSettings {
   guti3Variant: 'slide' | 'place_and_slide';
   guti16ForcedCapture: boolean;
   carromFlipView: boolean;
+  carromPlayerCount: 2 | 4;
   turnTimerEnabled: boolean;
   botDifficulty: BotDifficulty;
 }
@@ -28,7 +34,7 @@ export interface LobbyState {
   ownerId: string | null;
   gameId: GameId;
   screen: ScreenMode;
-  seats: [SeatInfo, SeatInfo];
+  seats: SeatInfo[];
   spectatorIds: string[];
   settings: RoomSettings;
   kickedUntil: Record<string, number>; // userId -> epoch ms
@@ -98,6 +104,8 @@ export interface CarromState {
     pocketed: boolean;
   };
   turn: PlayerSlot;
+  playerCount?: 2 | 4;
+  activeSeat?: SeatIndex;
   phase: 'aim' | 'moving' | 'gameover';
   queenStatus: QueenStatus;
   pocketedWhite: number;
@@ -130,7 +138,7 @@ export type F4TMessagePayload =
   | { type: 'REQ_JOIN' }
   | { type: 'REQ_LEAVE' }
   | { type: 'REQ_STAND' }
-  | { type: 'REQ_SIT'; slot: PlayerSlot }
+  | { type: 'REQ_SIT'; slot: SeatIndex }
   | { type: 'REQ_GUTI3_MOVE'; from: number | null; to: number }
   | { type: 'REQ_GUTI16_MOVE'; from: number; to: number }
   | { type: 'REQ_GUTI16_END_CHAIN' }
@@ -139,8 +147,8 @@ export type F4TMessagePayload =
   | { type: 'REQ_REMATCH' }
   | { type: 'LOBBY_SYNC'; lobby: LobbyState }
   | { type: 'STATE_SYNC'; gameId: GameId; state: Guti3State | Guti16State | CarromState; seq: number }
-  | { type: 'CARROM_STRIKER_PREVIEW'; xNorm: number; turn: PlayerSlot }
-  | { type: 'CARROM_SHOT'; shotId: number; sx: number; sy: number; vx: number; vy: number; turn: PlayerSlot }
+  | { type: 'CARROM_STRIKER_PREVIEW'; xNorm: number; turn: PlayerSlot; activeSeat?: SeatIndex }
+  | { type: 'CARROM_SHOT'; shotId: number; sx: number; sy: number; vx: number; vy: number; turn: PlayerSlot; activeSeat?: SeatIndex }
   | { type: 'CARROM_SYNC'; state: CarromState; seq: number }
   | { type: 'KICKED'; targetId: string; until: number }
   | { type: 'LOBBY_CLOSED' };

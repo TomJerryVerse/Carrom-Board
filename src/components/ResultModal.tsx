@@ -8,7 +8,7 @@ interface ResultModalProps {
   gameId: GameId;
   winner: PlayerSlot | 'draw';
   summaryText: string;
-  seats: [SeatInfo, SeatInfo];
+  seats: SeatInfo[];
   inFree4Talk: boolean;
   canRematch: boolean;
   seriesScore?: [number, number];
@@ -47,6 +47,17 @@ export const ResultModal: React.FC<ResultModalProps> = ({
   onBackToLobby,
 }) => {
   const winningSeat = winner === 'draw' ? null : seats[winner];
+  const isTeamMode = gameId === 'carrom' && seats.length === 4;
+  const winningTeamSeats =
+    winner === 'draw'
+      ? []
+      : isTeamMode
+      ? winner === 0
+        ? [seats[0], seats[2]]
+        : [seats[1], seats[3]]
+      : winningSeat
+      ? [winningSeat]
+      : [];
 
   return (
     <div
@@ -100,6 +111,26 @@ export const ResultModal: React.FC<ResultModalProps> = ({
           <h2 className="font-f4t text-2xl font-bold text-[#f4f1e8]">
             Match Drawn
           </h2>
+        ) : isTeamMode ? (
+          <div className="flex flex-col items-center gap-2">
+            <div className="flex items-center justify-center gap-2">
+              {winningTeamSeats.map((seat) =>
+                seat ? (
+                  <F4TAvatar
+                    key={seat.slot}
+                    userId={seat.userId}
+                    isBot={seat.kind === 'bot'}
+                    inFree4Talk={inFree4Talk}
+                    sizeClass="w-11 h-11"
+                    ringClass="border-2 border-[#e8b838]"
+                  />
+                ) : null
+              )}
+            </div>
+            <h2 className="font-f4t text-xl font-bold text-[#e8b838]">
+              {winner === 0 ? 'Team White wins!' : 'Team Black wins!'}
+            </h2>
+          </div>
         ) : (
           <div className="flex flex-col items-center gap-2">
             <F4TAvatar

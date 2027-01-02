@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import type { CarromCoin, CarromState, PlayerSlot } from '../../types/game';
+import type { CarromCoin, CarromState, PlayerSlot, SeatIndex } from '../../types/game';
 import {
   BASELINE_MAX_X,
   BASELINE_MIN_X,
@@ -14,14 +14,13 @@ import {
   POCKETS,
   POCKET_R,
   STRIKER_R,
-  baselineXToNorm,
-  baselineYForSlot,
   cloneCarromState,
   computeAimPreview,
-  findClosestClearBaselineX,
+  findClosestClearBaselinePos,
   isStrikerSpotClear,
+  normFromBaselinePoint,
+  sideForSeat,
   stepCarromPhysics,
-  xNormToBaselineX,
   type ShotTelemetry,
 } from './physics';
 import { sound } from '../../utils/sound';
@@ -47,6 +46,7 @@ interface CarromBoardProps {
   state: CarromState;
   canInteract: boolean;
   mySlot: PlayerSlot | null;
+  mySeat?: SeatIndex | null;
   flipForP2: boolean;
   boardThemeId?: CarromBoardThemeId;
   coinThemeId?: CarromCoinThemeId;
@@ -57,6 +57,7 @@ interface CarromBoardProps {
     vx: number;
     vy: number;
     turn: PlayerSlot;
+    activeSeat?: SeatIndex;
     isBotPreview?: boolean;
   } | null;
   strikerPreviewXNorm: number | null;
@@ -69,6 +70,7 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
   state,
   canInteract,
   mySlot,
+  mySeat = null,
   flipForP2,
   boardThemeId = 'classic',
   coinThemeId = 'classic',
@@ -125,14 +127,18 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
   const stateRef = useRef<CarromState>(state);
   stateRef.current = state;
 
+  const playerCount: 2 | 4 = state.playerCount ?? 2;
+  const activeSeat: SeatIndex = state.activeSeat ?? state.turn;
+  const activeSide = sideForSeat(activeSeat, playerCount);
+
   const [sliderNorm, setSliderNorm] = useState<number>(() =>
-    baselineXToNorm(state.striker.x)
+    normFromBaselinePoint(state.striker.x, state.striker.y, sideForSeat(state.activeSeat ?? state.turn, state.playerCount ?? 2))
   );
   const [powerPct, setPowerPct] = useState<number>(0);
   const [aimingCancelZone, setAimingCancelZone] = useState<boolean>(false);
   const [isAnimating, setIsAnimating] = useState<boolean>(false);
 
-  const isFlipped = flipForP2 && mySlot === 1;
+  const isFlipped = playerCount === 2 && flipForP2 && mySlot === 1;
 
   // Reset shot dedupe on fresh matches (e.g., after Host reload or rematch)
   useEffect(() => {
@@ -143,17 +149,18 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
 
   useEffect(() => {
     if (strikerPreviewXNorm !== null && !animShotRef.current.active && state.phase === 'aim') {
-      const targetX = findClosestClearBaselineX(
-        xNormToBaselineX(strikerPreviewXNorm),
-        state.turn,
+      const side = sideForSeat(state.activeSeat ?? state.turn, state.playerCount ?? 2);
+      const pos = findClosestClearBaselinePos(
+        strikerPreviewXNorm,
+        side,
         simStateRef.current.coins
       );
-      simStateRef.current.striker.x = targetX;
-      simStateRef.current.striker.y = baselineYForSlot(state.turn);
+      simStateRef.current.striker.x = pos.x;
+      simStateRef.current.striker.y = pos.y;
       simStateRef.current.striker.pocketed = false;
-      setSliderNorm(baselineXToNorm(targetX));
+      setSliderNorm(pos.norm);
     }
-  }, [strikerPreviewXNorm, state.phase, state.turn]);
+  }, [strikerPreviewXNorm, state.phase, state.turn, state.activeSeat, state.playerCount]);
 
   // Draw the entire high-DPI rosewood & birch Carrom Board
   const drawBoard = useCallback(() => {
@@ -335,10 +342,14 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
       isActive: boolean
     ) => {
       const halfGap = 15;
-      if (isActive && isHorizontal) {
+      if (isActive) {
         ctx.fillStyle = boardTheme.baselineActiveGlow;
         ctx.beginPath();
-        ctx.roundRect(x1 - 16, y1 - halfGap - 4, x2 - x1 + 32, halfGap * 2 + 8, 18);
+        if (isHorizontal) {
+          ctx.roundRect(x1 - 16, y1 - halfGap - 4, x2 - x1 + 32, halfGap * 2 + 8, 18);
+        } else {
+          ctx.roundRect(x1 - halfGap - 4, y1 - 16, halfGap * 2 + 8, y2 - y1 + 32, 18);
+        }
         ctx.fill();
       }
 
@@ -377,12 +388,14 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
       }
     };
 
-    const currentTurn = simStateRef.current.turn;
+    const simCount = simStateRef.current.playerCount ?? 2;
+    const simSeat = simStateRef.current.activeSeat ?? simStateRef.current.turn;
+    const simSide = sideForSeat(simSeat, simCount);
     const isAimPhase = simStateRef.current.phase === 'aim' && !animShotRef.current.active;
-    drawBaseline(BASELINE_MIN_X, INNER_MAX - 92, BASELINE_MAX_X, INNER_MAX - 92, true, isAimPhase && currentTurn === 0);
-    drawBaseline(BASELINE_MIN_X, INNER_MIN + 92, BASELINE_MAX_X, INNER_MIN + 92, true, isAimPhase && currentTurn === 1);
-    drawBaseline(INNER_MIN + 92, BASELINE_MIN_X, INNER_MIN + 92, BASELINE_MAX_X, false, false);
-    drawBaseline(INNER_MAX - 92, BASELINE_MIN_X, INNER_MAX - 92, BASELINE_MAX_X, false, false);
+    drawBaseline(BASELINE_MIN_X, INNER_MAX - 92, BASELINE_MAX_X, INNER_MAX - 92, true, isAimPhase && simSide === 'south');
+    drawBaseline(BASELINE_MIN_X, INNER_MIN + 92, BASELINE_MAX_X, INNER_MIN + 92, true, isAimPhase && simSide === 'north');
+    drawBaseline(INNER_MIN + 92, BASELINE_MIN_X, INNER_MIN + 92, BASELINE_MAX_X, false, isAimPhase && simSide === 'west');
+    drawBaseline(INNER_MAX - 92, BASELINE_MIN_X, INNER_MAX - 92, BASELINE_MAX_X, false, isAimPhase && simSide === 'east');
 
     // Helper: draw a turned wood/acrylic disc
     const drawDisc = (
@@ -634,18 +647,29 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
       setAimingCancelZone(false);
 
       simStateRef.current = cloneCarromState(state);
+      const syncSide = sideForSeat(state.activeSeat ?? state.turn, state.playerCount ?? 2);
       if (state.phase === 'aim') {
-        simStateRef.current.striker.y = baselineYForSlot(state.turn);
+        const curNorm = normFromBaselinePoint(
+          simStateRef.current.striker.x,
+          simStateRef.current.striker.y,
+          syncSide
+        );
+        const pos = findClosestClearBaselinePos(curNorm, syncSide, simStateRef.current.coins);
+        simStateRef.current.striker.x = pos.x;
+        simStateRef.current.striker.y = pos.y;
         simStateRef.current.striker.pocketed = false;
+        setSliderNorm(pos.norm);
+      } else {
+        setSliderNorm(normFromBaselinePoint(simStateRef.current.striker.x, simStateRef.current.striker.y, syncSide));
       }
-      setSliderNorm(baselineXToNorm(simStateRef.current.striker.x));
       drawBoard();
       return;
     }
 
     if (!animShotRef.current.active) {
       simStateRef.current = cloneCarromState(state);
-      setSliderNorm(baselineXToNorm(state.striker.x));
+      const syncSide = sideForSeat(state.activeSeat ?? state.turn, state.playerCount ?? 2);
+      setSliderNorm(normFromBaselinePoint(state.striker.x, state.striker.y, syncSide));
       drawBoard();
     }
   }, [state, pendingShot, drawBoard]);
@@ -690,6 +714,7 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
       botAimRef.current = null;
       const sim = cloneCarromState(stateRef.current);
       sim.turn = pendingShot.turn;
+      sim.activeSeat = pendingShot.activeSeat ?? pendingShot.turn;
       sim.phase = 'moving';
       sim.striker.x = pendingShot.sx;
       sim.striker.y = pendingShot.sy;
@@ -868,13 +893,18 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
     state.winner === null &&
     !isAnimating &&
     !pendingShot &&
-    (mySlot === null || state.turn === mySlot);
+    (mySeat !== null && mySeat !== undefined
+      ? activeSeat === mySeat
+      : mySlot === null || state.turn === mySlot);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!canAimNow) return;
     const pt = eventToBoard(e);
     const s = simStateRef.current.striker;
-    s.y = baselineYForSlot(state.turn);
+    const curNorm = normFromBaselinePoint(s.x, s.y, activeSide);
+    const pos = findClosestClearBaselinePos(curNorm, activeSide, simStateRef.current.coins);
+    s.x = pos.x;
+    s.y = pos.y;
     s.pocketed = false;
     // Anywhere-on-board drag: anchor on striker if grabbed nearby, otherwise anchor where thumb landed!
     const nearStriker = Math.hypot(pt.x - s.x, pt.y - s.y) <= 68;
@@ -957,15 +987,12 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
     if (!canAimNow) return;
     const rawNorm = parseFloat(e.target.value);
     const norm = isFlipped ? 1 - rawNorm : rawNorm;
-    const targetX = xNormToBaselineX(norm);
-    const y = baselineYForSlot(state.turn);
-    const clearX = findClosestClearBaselineX(targetX, state.turn, simStateRef.current.coins);
-    simStateRef.current.striker.x = clearX;
-    simStateRef.current.striker.y = y;
-    const finalNorm = baselineXToNorm(clearX);
-    setSliderNorm(finalNorm);
+    const pos = findClosestClearBaselinePos(norm, activeSide, simStateRef.current.coins);
+    simStateRef.current.striker.x = pos.x;
+    simStateRef.current.striker.y = pos.y;
+    setSliderNorm(pos.norm);
     drawBoard();
-    onStrikerMove(finalNorm);
+    onStrikerMove(pos.norm);
   };
 
   const displaySliderVal = isFlipped ? 1 - sliderNorm : sliderNorm;

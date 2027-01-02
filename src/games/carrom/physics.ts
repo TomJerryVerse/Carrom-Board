@@ -1,4 +1,4 @@
-import type { CarromCoin, CarromState, PlayerSlot, QueenStatus } from '../../types/game';
+import { teamOfSeat, type CarromCoin, type CarromState, type PlayerSlot, type QueenStatus, type SeatIndex } from '../../types/game';
 
 export const BOARD_SIZE = 700;
 export const FRAME = 42;
@@ -27,6 +27,19 @@ export const POCKETS: ReadonlyArray<{ x: number; y: number }> = [
   { x: INNER_MAX - 16, y: INNER_MAX - 16 },
 ];
 
+export type CarromSide = 'south' | 'east' | 'north' | 'west';
+
+export function sideForSeat(seat: number, playerCount: 2 | 4 = 2): CarromSide {
+  if (playerCount === 4) {
+    const s = ((seat % 4) + 4) % 4;
+    if (s === 0) return 'south';
+    if (s === 1) return 'east';
+    if (s === 2) return 'north';
+    return 'west';
+  }
+  return seat === 0 ? 'south' : 'north';
+}
+
 export function baselineYForSlot(slot: PlayerSlot): number {
   return slot === 0 ? BASELINE_Y_P0 : BASELINE_Y_P1;
 }
@@ -39,6 +52,24 @@ export function xNormToBaselineX(xNorm: number): number {
 export function baselineXToNorm(x: number): number {
   const raw = (x - BASELINE_MIN_X) / (BASELINE_MAX_X - BASELINE_MIN_X);
   return Math.max(0, Math.min(1, raw));
+}
+
+export function baselinePointForNorm(norm: number, side: CarromSide): { x: number; y: number } {
+  const coord = xNormToBaselineX(norm);
+  switch (side) {
+    case 'south':
+      return { x: coord, y: BASELINE_Y_P0 };
+    case 'north':
+      return { x: coord, y: BASELINE_Y_P1 };
+    case 'east':
+      return { x: BASELINE_Y_P0, y: coord };
+    case 'west':
+      return { x: BASELINE_Y_P1, y: coord };
+  }
+}
+
+export function normFromBaselinePoint(x: number, y: number, side: CarromSide): number {
+  return side === 'east' || side === 'west' ? baselineXToNorm(y) : baselineXToNorm(x);
 }
 
 export function isStrikerSpotClear(
@@ -72,6 +103,32 @@ export function findClosestClearBaselineX(
     if (left >= BASELINE_MIN_X && isStrikerSpotClear(left, y, coins)) return left;
   }
   return clamped;
+}
+
+export function findClosestClearBaselinePos(
+  desiredNorm: number,
+  side: CarromSide,
+  coins: ReadonlyArray<CarromCoin>
+): { x: number; y: number; norm: number } {
+  const clamped = Math.max(0, Math.min(1, desiredNorm));
+  const pt0 = baselinePointForNorm(clamped, side);
+  if (isStrikerSpotClear(pt0.x, pt0.y, coins)) return { ...pt0, norm: clamped };
+
+  const span = BASELINE_MAX_X - BASELINE_MIN_X;
+  const step = 4 / span;
+  for (let delta = step; delta <= 1; delta += step) {
+    const up = clamped + delta;
+    if (up <= 1) {
+      const p = baselinePointForNorm(up, side);
+      if (isStrikerSpotClear(p.x, p.y, coins)) return { ...p, norm: up };
+    }
+    const down = clamped - delta;
+    if (down >= 0) {
+      const p = baselinePointForNorm(down, side);
+      if (isStrikerSpotClear(p.x, p.y, coins)) return { ...p, norm: down };
+    }
+  }
+  return { ...pt0, norm: clamped };
 }
 
 export function createInitialCoins(): CarromCoin[] {
@@ -119,7 +176,7 @@ export function createInitialCoins(): CarromCoin[] {
   return coins;
 }
 
-export function createCarromState(): CarromState {
+export function createCarromState(playerCount: 2 | 4 = 2): CarromState {
   const coins = createInitialCoins();
   return {
     coins,
@@ -131,6 +188,8 @@ export function createCarromState(): CarromState {
       pocketed: false,
     },
     turn: 0,
+    playerCount,
+    activeSeat: 0,
     phase: 'aim',
     queenStatus: 'on_board',
     pocketedWhite: 0,
@@ -569,20 +628,30 @@ export function resolveCarromShotEnd(
     eventTone = 'good';
   }
 
-  const nextTurn: PlayerSlot = winner !== null ? shooter : keepTurn ? shooter : opp;
-  const nextX = findClosestClearBaselineX(CENTER, nextTurn, state.coins);
+  const playerCount: 2 | 4 = state.playerCount ?? 2;
+  const activeSeat: SeatIndex = state.activeSeat ?? shooter;
+  const nextSeat: SeatIndex =
+    winner !== null || keepTurn
+      ? activeSeat
+      : (((activeSeat + 1) % playerCount) as SeatIndex);
+  const nextTurn: PlayerSlot =
+    winner !== null ? shooter : keepTurn ? shooter : playerCount === 4 ? teamOfSeat(nextSeat) : opp;
+  const nextSide = sideForSeat(nextSeat, playerCount);
+  const nextPos = findClosestClearBaselinePos(0.5, nextSide, state.coins);
 
   state.queenStatus = queenStatus;
   state.pocketedWhite = whitePocketed;
   state.pocketedBlack = blackPocketed;
   state.turn = nextTurn;
+  state.playerCount = playerCount;
+  state.activeSeat = nextSeat;
   state.phase = winner !== null ? 'gameover' : 'aim';
   state.winner = winner;
   state.winReason = winReason;
   state.shotCount += 1;
   state.striker = {
-    x: nextX,
-    y: baselineYForSlot(nextTurn),
+    x: nextPos.x,
+    y: nextPos.y,
     vx: 0,
     vy: 0,
     pocketed: false,

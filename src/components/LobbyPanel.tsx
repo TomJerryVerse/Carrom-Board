@@ -1,12 +1,14 @@
-import React from 'react';
-import { Bot, Play, ShieldAlert, UserMinus, Users, X } from 'lucide-react';
+import React, { useState } from 'react';
+import { Bot, Play, Settings2, UserMinus, UserPlus, Users, X } from 'lucide-react';
 import {
   GAME_META,
+  teamOfSeat,
   type BotDifficulty,
   type GameId,
   type LobbyState,
-  type PlayerSlot,
   type RoomSettings,
+  type SeatIndex,
+  type SeatInfo,
 } from '../types/game';
 import { F4TAvatar, F4TName } from './F4TIdentity';
 import { CURRENT_VARIANT, IS_SINGLE_GAME } from '../config/appVariant';
@@ -18,10 +20,12 @@ interface LobbyPanelProps {
   isOwner: boolean;
   onSelectGame: (gameId: GameId) => void;
   onUpdateSettings: (patch: Partial<RoomSettings>) => void;
-  onSit: (slot: PlayerSlot) => void;
+  onSetPlayerCount: (count: 2 | 4) => void;
+  onSit: (slot: SeatIndex) => void;
   onStand: () => void;
-  onAddBot: (slot: PlayerSlot) => void;
-  onRemoveBot: (slot: PlayerSlot) => void;
+  onAddBot: (slot: SeatIndex) => void;
+  onFillBots: () => void;
+  onRemoveBot: (slot: SeatIndex) => void;
   onKick: (userId: string) => void;
   onStart: () => void;
   onCloseRoom: () => void;
@@ -37,81 +41,225 @@ export const LobbyPanel: React.FC<LobbyPanelProps> = ({
   isOwner,
   onSelectGame,
   onUpdateSettings,
+  onSetPlayerCount,
   onSit,
   onStand,
   onAddBot,
+  onFillBots,
   onRemoveBot,
   onKick,
   onStart,
   onCloseRoom,
   onLeaveRoom,
 }) => {
-  const mySeat = lobby.seats.find((s) => s.kind === 'human' && s.userId === meId) ?? null;
-  const bothSeatsReady = lobby.seats[0].kind !== 'empty' && lobby.seats[1].kind !== 'empty';
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  const isCarrom = lobby.gameId === 'carrom';
+  const playerCount = isCarrom ? lobby.settings.carromPlayerCount ?? 2 : 2;
+  const activeSeats = lobby.seats.slice(0, playerCount);
+  const mySeat = activeSeats.find((s) => s.kind === 'human' && s.userId === meId) ?? null;
+  const filledCount = activeSeats.filter((s) => s.kind !== 'empty').length;
+  const allSeatsReady = filledCount === playerCount;
+  const openCount = playerCount - filledCount;
   const meta = GAME_META[lobby.gameId];
 
-  const getSeatLabel = (slot: PlayerSlot) => {
-    if (lobby.gameId === 'carrom') return slot === 0 ? 'Seat 1 · White Coins' : 'Seat 2 · Black Coins';
-    return slot === 0 ? 'Seat 1 · Ivory Beads' : 'Seat 2 · Crimson Beads';
+  const getTeamDotClass = (team: 0 | 1) =>
+    team === 0
+      ? 'bg-[#f4e4bd] border-[#a88635]'
+      : isCarrom
+      ? 'bg-[#2a2c31] border-[#9ca3af]'
+      : 'bg-[#e0524e] border-[#fca5a5]';
+
+  const getTeamColorLabel = (team: 0 | 1) => {
+    if (isCarrom) return team === 0 ? 'White' : 'Black';
+    return team === 0 ? 'Ivory' : 'Crimson';
   };
 
-  return (
-    <div className="w-full max-w-[780px] mx-auto px-3 sm:px-5 py-3 sm:py-5 overflow-y-auto nice-scroll flex-1 min-h-0 flex flex-col gap-4 fade-in-slide">
-      {/* Header row */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#205245]">
-        <div className="min-w-0">
-          <div className="font-f4t flex items-center gap-1.5 text-[18px] sm:text-[20px] font-bold leading-[24px] text-[#f4f1e8]">
-            <span className="truncate">{meta.title}</span>
-            <span aria-hidden="true" className="text-[#4a806f]">·</span>
-            <span className="text-[#d6e4dc] text-[14px] font-semibold leading-[20px] whitespace-nowrap">
-              Lobby
-            </span>
+  const getPositionLabel = (slot: SeatIndex) => {
+    if (!isCarrom || playerCount === 2) return null;
+    if (slot === 0) return 'Bottom';
+    if (slot === 1) return 'Right';
+    if (slot === 2) return 'Top';
+    return 'Left';
+  };
+
+  const subtitle = allSeatsReady
+    ? 'All players ready'
+    : playerCount === 2
+    ? 'Waiting for opponent'
+    : `Waiting for players (${filledCount}/4)`;
+
+  const renderSeatSlot = (seat: SeatInfo, compact = false) => {
+    const team = isCarrom ? teamOfSeat(seat.slot) : (seat.slot === 0 ? 0 : 1);
+    const isMine = seat.kind === 'human' && seat.userId === meId;
+    const canKick = isOwner && seat.kind === 'human' && seat.userId && seat.userId !== meId;
+    const posLabel = getPositionLabel(seat.slot);
+    const avatarSize = compact ? 'w-[58px] h-[58px]' : 'w-[74px] h-[74px]';
+    const circleSize = compact ? 'w-[60px] h-[60px]' : 'w-[76px] h-[76px]';
+
+    return (
+      <div
+        key={seat.slot}
+        className={`flex flex-col items-center text-center gap-1.5 min-w-0 ${
+          compact ? 'w-[104px] sm:w-[116px]' : 'w-[130px] sm:w-[148px]'
+        }`}
+      >
+        {/* Avatar / Empty circle */}
+        {seat.kind === 'empty' ? (
+          <button
+            type="button"
+            onClick={() => onSit(seat.slot)}
+            title={mySeat ? 'Swap to this seat' : 'Take this seat'}
+            className={`${circleSize} rounded-full border border-dashed border-[#4e8574] bg-[#08201a]/70 flex items-center justify-center text-[#9ec0b3] hover:border-[#e8b838] hover:text-[#e8b838] hover:bg-[#0e3229] transition cursor-pointer`}
+          >
+            <UserPlus className={compact ? 'w-5 h-5' : 'w-6 h-6'} />
+          </button>
+        ) : seat.kind === 'bot' ? (
+          <div className="rounded-full p-[3px] ring-2 ring-[#34c77b] bg-[#09231c] shadow-[0_6px_18px_rgba(0,0,0,0.32)]">
+            <F4TAvatar isBot inFree4Talk={inFree4Talk} sizeClass={avatarSize} />
           </div>
-          <div className="font-f4t flex items-center gap-1 text-[13px] leading-[18px] text-[#b4cabf] mt-0.5">
-            <span className="inline-flex h-[18px] items-center leading-[18px]">Hosted by</span>
-            <F4TName
-              userId={lobby.ownerId}
-              fallbackLabel="Host"
+        ) : (
+          <div className="rounded-full p-[3px] ring-2 ring-[#e8b838] bg-[#09231c] shadow-[0_6px_18px_rgba(0,0,0,0.36)]">
+            <F4TAvatar
+              userId={seat.userId}
               inFree4Talk={inFree4Talk}
-              widthClass="w-[100px]"
-              fontSize="13px"
-              fontWeight="700"
-              lineHeight="18px"
-              color="#E8B838"
-              textAlign="left"
+              sizeClass={avatarSize}
             />
           </div>
+        )}
+
+        {/* Name */}
+        <div className="mt-0.5 min-h-[20px] flex items-center justify-center max-w-full">
+          {seat.kind === 'empty' ? (
+            <span className="font-f4t text-[13px] sm:text-sm font-bold text-[#e6eee9] whitespace-nowrap">
+              Open seat
+            </span>
+          ) : seat.kind === 'bot' ? (
+            <span className="font-f4t text-[13px] sm:text-sm font-bold text-[#f4f1e8] whitespace-nowrap">
+              Bot
+              <span className="ml-1 text-[11px] font-medium text-[#8fb8a9] capitalize">
+                · {seat.botDifficulty ?? lobby.settings.botDifficulty}
+              </span>
+            </span>
+          ) : (
+            <F4TName
+              userId={seat.userId}
+              fallbackLabel={seat.userId === meId ? 'You' : `Player ${seat.slot + 1}`}
+              inFree4Talk={inFree4Talk}
+              widthClass={compact ? 'w-[100px]' : 'w-[126px]'}
+              fontSize="14px"
+              fontWeight="700"
+              lineHeight="20px"
+              color="#F4F1E8"
+              textAlign="center"
+            />
+          )}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          {isOwner ? (
-            <button
-              type="button"
-              onClick={onCloseRoom}
-              className="font-f4t min-h-[40px] px-3.5 rounded-lg bg-[#163f34] border border-[#286353] text-[#f4f1e8] text-xs font-semibold hover:bg-[#1c4e40] transition whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5"
-            >
-              <X className="w-4 h-4" />
-              Close Room
-            </button>
+        {/* Team / coin indicator */}
+        <div className="font-f4t flex items-center justify-center gap-1.5 text-xs text-[#b4cabf]">
+          <span className={`w-2.5 h-2.5 rounded-full border shrink-0 ${getTeamDotClass(team)}`} />
+          <span className="whitespace-nowrap">
+            {getTeamColorLabel(team)}
+            {posLabel ? ` · ${posLabel}` : ''}
+          </span>
+        </div>
+
+        {/* Compact action button below seat */}
+        <div className="min-h-[30px] flex items-center justify-center gap-1.5 mt-0.5">
+          {seat.kind === 'empty' ? (
+            isOwner ? (
+              <button
+                type="button"
+                onClick={() => onAddBot(seat.slot)}
+                className="font-f4t h-[30px] px-2.5 rounded-lg bg-[#0d2d25] border border-[#2c6554] text-[#f4f1e8] text-[11px] font-bold hover:border-[#e8b838] hover:bg-[#144035] transition whitespace-nowrap inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Bot className="w-3.5 h-3.5 text-[#e8b838]" />
+                Add Bot
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onSit(seat.slot)}
+                className="font-f4t h-[30px] px-3 rounded-lg bg-[#e8b838] text-[#161512] text-[11px] font-bold hover:brightness-105 transition whitespace-nowrap cursor-pointer"
+              >
+                {mySeat ? 'Swap Here' : 'Take Seat'}
+              </button>
+            )
+          ) : seat.kind === 'bot' ? (
+            isOwner ? (
+              <button
+                type="button"
+                onClick={() => onRemoveBot(seat.slot)}
+                className="font-f4t h-[28px] px-2.5 rounded-lg bg-[#0d2d25] border border-[#27594a] text-[#b4cabf] text-[11px] font-semibold hover:text-[#f4f1e8] hover:border-[#3e7d69] transition whitespace-nowrap cursor-pointer"
+              >
+                Remove
+              </button>
+            ) : null
           ) : (
-            <button
-              type="button"
-              onClick={onLeaveRoom}
-              className="font-f4t min-h-[40px] px-3.5 rounded-lg bg-[#163f34] border border-[#286353] text-[#f4f1e8] text-xs font-semibold hover:bg-[#1c4e40] transition whitespace-nowrap cursor-pointer"
-            >
-              Leave
-            </button>
+            <>
+              {isMine && (
+                <button
+                  type="button"
+                  onClick={onStand}
+                  className="font-f4t h-[26px] px-2 rounded-md text-[#9bc0b2] text-[11px] font-semibold hover:text-[#f4f1e8] hover:bg-[#174337] transition whitespace-nowrap cursor-pointer"
+                >
+                  Stand
+                </button>
+              )}
+              {canKick && (
+                <button
+                  type="button"
+                  onClick={() => onKick(seat.userId!)}
+                  title="Kick player (30s cooldown)"
+                  className="font-f4t h-[26px] px-2 rounded-md bg-[#441b19] border border-[#7c302c] text-[#ffc9c6] text-[11px] font-semibold hover:bg-[#5c2421] transition whitespace-nowrap inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <UserMinus className="w-3 h-3" />
+                  Kick
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>
+    );
+  };
 
-      {/* Game selector (only shown in multi-game bundle) */}
-      {!IS_SINGLE_GAME && (
-        <div>
-          <div className="font-f4t text-xs font-semibold text-[#b4cabf] mb-2">
-            Selected game
-          </div>
-          <div className="grid grid-cols-3 gap-2">
+  return (
+    <div className="w-full flex-1 min-h-0 overflow-y-auto nice-scroll px-3 sm:px-5 py-4 flex items-center justify-center fade-in-slide">
+      <div
+        className={`relative w-full ${
+          playerCount === 4 ? 'max-w-[660px]' : 'max-w-[520px]'
+        } rounded-[26px] bg-[#0e2e26]/95 border border-[#295f4f] shadow-[0_24px_60px_rgba(0,0,0,0.45)] px-5 sm:px-8 py-6 sm:py-8 flex flex-col items-center gap-5`}
+      >
+        {/* Top-right subtle settings toggle */}
+        <button
+          type="button"
+          onClick={() => setSettingsOpen((v) => !v)}
+          aria-label="Match settings"
+          title="Match settings"
+          className={`absolute top-4 right-4 w-9 h-9 rounded-full border flex items-center justify-center transition cursor-pointer ${
+            settingsOpen
+              ? 'bg-[#e8b838] border-[#e8b838] text-[#161512]'
+              : 'bg-[#0a231d] border-[#26594a] text-[#b4cabf] hover:text-[#f4f1e8] hover:border-[#3c7b67]'
+          }`}
+        >
+          <Settings2 className="w-4 h-4" />
+        </button>
+
+        {/* Centered Title & Status */}
+        <div className="flex flex-col items-center text-center gap-1">
+          <h1 className="font-f4t text-2xl sm:text-[28px] font-extrabold tracking-[0.06em] uppercase text-[#f4f1e8] leading-tight">
+            {meta.title}
+          </h1>
+          <p className="font-f4t text-xs sm:text-sm font-medium text-[#b4cabf]">
+            {subtitle}
+          </p>
+        </div>
+
+        {/* Multi-game selector (only shown in multi-game bundle) */}
+        {!IS_SINGLE_GAME && (
+          <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#081f19] border border-[#1f4d41]">
             {GAME_ORDER.map((id) => {
               const active = lobby.gameId === id;
               return (
@@ -120,10 +268,10 @@ export const LobbyPanel: React.FC<LobbyPanelProps> = ({
                   type="button"
                   disabled={!isOwner}
                   onClick={() => onSelectGame(id)}
-                  className={`font-f4t min-h-[44px] px-2.5 py-2 rounded-lg text-xs sm:text-sm font-bold transition whitespace-nowrap truncate ${
+                  className={`font-f4t h-8 px-3 rounded-lg text-xs font-bold transition whitespace-nowrap ${
                     active
                       ? 'bg-[#e8b838] text-[#161512]'
-                      : 'bg-[#11352c] border border-[#205245] text-[#d6e4dc] hover:bg-[#17463a]'
+                      : 'text-[#b4cabf] hover:text-[#f4f1e8]'
                   } ${!isOwner ? 'cursor-default opacity-90' : 'cursor-pointer'}`}
                 >
                   {GAME_META[id].title}
@@ -131,294 +279,244 @@ export const LobbyPanel: React.FC<LobbyPanelProps> = ({
               );
             })}
           </div>
-        </div>
-      )}
-
-      {/* Seats grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {lobby.seats.map((seat) => {
-          const isMine = seat.kind === 'human' && seat.userId === meId;
-          const canKick = isOwner && seat.kind === 'human' && seat.userId && seat.userId !== meId;
-
-          return (
-            <div
-              key={seat.slot}
-              className="bg-[#11352c] border border-[#215245] rounded-xl p-3.5 flex flex-col gap-3 min-w-0"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="font-f4t text-xs font-semibold text-[#b4cabf] flex items-center gap-2 min-w-0 truncate">
-                  <span
-                    className={`w-3 h-3 rounded-full shrink-0 border ${
-                      seat.slot === 0
-                        ? 'bg-[#f4e4bd] border-[#8b6b23]'
-                        : lobby.gameId === 'carrom'
-                        ? 'bg-[#25262a] border-[#9ca3af]'
-                        : 'bg-[#c93531] border-[#fca5a5]'
-                    }`}
-                  />
-                  <span className="truncate">{getSeatLabel(seat.slot)}</span>
-                </div>
-                {isMine && (
-                  <span className="font-f4t text-[11px] font-bold text-[#34c77b] whitespace-nowrap shrink-0">
-                    Your seat
-                  </span>
-                )}
-              </div>
-
-              {seat.kind === 'empty' ? (
-                <div className="flex flex-wrap items-center justify-between gap-2 min-h-[44px]">
-                  <span className="font-f4t text-sm text-[#95b3a6]">Open seat</span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => onSit(seat.slot)}
-                      className="font-f4t min-h-[40px] px-3.5 rounded-lg bg-[#e8b838] text-[#161512] text-xs font-bold hover:brightness-105 transition whitespace-nowrap cursor-pointer"
-                    >
-                      {mySeat ? 'Swap Here' : 'Take Seat'}
-                    </button>
-                    {isOwner && (
-                      <button
-                        type="button"
-                        onClick={() => onAddBot(seat.slot)}
-                        className="font-f4t min-h-[40px] px-3 rounded-lg bg-[#174337] border border-[#2a6756] text-[#f4f1e8] text-xs font-semibold hover:bg-[#1f5546] transition whitespace-nowrap cursor-pointer inline-flex items-center gap-1"
-                      >
-                        <Bot className="w-3.5 h-3.5" />
-                        Add Bot
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ) : seat.kind === 'bot' ? (
-                <div className="flex items-center justify-between gap-2 min-h-[44px]">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <F4TAvatar isBot inFree4Talk={inFree4Talk} sizeClass="w-9 h-9" />
-                    <div className="min-w-0">
-                      <div className="font-f4t text-sm font-bold text-[#f4f1e8] truncate">
-                        Bot Opponent
-                      </div>
-                      <div className="font-f4t text-xs text-[#b4cabf] capitalize">
-                        {seat.botDifficulty ?? lobby.settings.botDifficulty}
-                      </div>
-                    </div>
-                  </div>
-                  {isOwner && (
-                    <button
-                      type="button"
-                      onClick={() => onRemoveBot(seat.slot)}
-                      className="font-f4t min-h-[40px] px-3 rounded-lg bg-[#193b32] border border-[#2d6051] text-[#f4f1e8] text-xs font-semibold hover:bg-[#235246] transition whitespace-nowrap cursor-pointer"
-                    >
-                      Remove
-                    </button>
-                  )}
-                </div>
-              ) : (
-                <div className="flex items-center justify-between gap-2 min-h-[44px]">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <F4TAvatar
-                      userId={seat.userId}
-                      inFree4Talk={inFree4Talk}
-                      sizeClass="w-9 h-9"
-                    />
-                    <F4TName
-                      userId={seat.userId}
-                      fallbackLabel={seat.userId === meId ? 'You' : `Seat ${seat.slot + 1}`}
-                      inFree4Talk={inFree4Talk}
-                      widthClass="w-[120px] sm:w-[140px]"
-                      fontSize="14px"
-                      fontWeight="700"
-                      lineHeight="20px"
-                      color="#F4F1E8"
-                      textAlign="left"
-                    />
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {isMine && (
-                      <button
-                        type="button"
-                        onClick={onStand}
-                        className="font-f4t min-h-[40px] px-3 rounded-lg bg-[#193b32] border border-[#2d6051] text-[#d6e4dc] text-xs font-semibold hover:bg-[#235246] transition whitespace-nowrap cursor-pointer"
-                      >
-                        Stand
-                      </button>
-                    )}
-                    {canKick && (
-                      <button
-                        type="button"
-                        onClick={() => onKick(seat.userId!)}
-                        title="Kick player (30s cooldown)"
-                        className="font-f4t min-h-[40px] px-2.5 rounded-lg bg-[#4a1d1b] border border-[#8c3632] text-[#ffd7d5] text-xs font-semibold hover:bg-[#622624] transition whitespace-nowrap cursor-pointer inline-flex items-center gap-1"
-                      >
-                        <UserMinus className="w-3.5 h-3.5" />
-                        Kick
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Room Options */}
-      <div className="bg-[#0e2d25] border border-[#205245] rounded-xl p-3.5 flex flex-wrap items-center gap-x-5 gap-y-3">
-        {lobby.gameId === 'guti3' && (
-          <div className="flex items-center gap-2">
-            <span className="font-f4t text-xs font-semibold text-[#b4cabf]">Mode:</span>
-            {isOwner ? (
-              <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[#081f19]">
-                <button
-                  type="button"
-                  onClick={() => onUpdateSettings({ guti3Variant: 'slide' })}
-                  className={`font-f4t px-2.5 py-1.5 rounded-md text-xs font-bold transition whitespace-nowrap cursor-pointer ${
-                    lobby.settings.guti3Variant === 'slide'
-                      ? 'bg-[#e8b838] text-[#161512]'
-                      : 'text-[#b4cabf] hover:text-[#f4f1e8]'
-                  }`}
-                >
-                  Classic Slide
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onUpdateSettings({ guti3Variant: 'place_and_slide' })}
-                  className={`font-f4t px-2.5 py-1.5 rounded-md text-xs font-bold transition whitespace-nowrap cursor-pointer ${
-                    lobby.settings.guti3Variant === 'place_and_slide'
-                      ? 'bg-[#e8b838] text-[#161512]'
-                      : 'text-[#b4cabf] hover:text-[#f4f1e8]'
-                  }`}
-                >
-                  Place &amp; Slide
-                </button>
-              </div>
-            ) : (
-              <span className="font-f4t text-xs font-bold text-[#f4f1e8]">
-                {lobby.settings.guti3Variant === 'slide' ? 'Classic Slide' : 'Place & Slide'}
-              </span>
-            )}
-          </div>
         )}
 
-        {lobby.gameId === 'guti16' && (
-          <div className="flex items-center gap-2">
-            <span className="font-f4t text-xs font-semibold text-[#b4cabf]">Forced capture:</span>
-            {isOwner ? (
-              <button
-                type="button"
-                onClick={() =>
-                  onUpdateSettings({ guti16ForcedCapture: !lobby.settings.guti16ForcedCapture })
-                }
-                className={`font-f4t min-h-[34px] px-3 rounded-lg text-xs font-bold border transition whitespace-nowrap cursor-pointer ${
-                  lobby.settings.guti16ForcedCapture
-                    ? 'bg-[#e8b838] text-[#161512] border-[#e8b838]'
-                    : 'bg-[#11352c] text-[#d6e4dc] border-[#265c4e]'
-                }`}
-              >
-                {lobby.settings.guti16ForcedCapture ? 'On' : 'Off'}
-              </button>
-            ) : (
-              <span className="font-f4t text-xs font-bold text-[#f4f1e8]">
-                {lobby.settings.guti16ForcedCapture ? 'On' : 'Off'}
-              </span>
-            )}
-          </div>
-        )}
-
-        {lobby.gameId === 'carrom' && (
-          <div className="flex items-center gap-2">
-            <span className="font-f4t text-xs font-semibold text-[#b4cabf]">Flip Seat 2 view:</span>
-            {isOwner ? (
-              <button
-                type="button"
-                onClick={() => onUpdateSettings({ carromFlipView: !lobby.settings.carromFlipView })}
-                className={`font-f4t min-h-[34px] px-3 rounded-lg text-xs font-bold border transition whitespace-nowrap cursor-pointer ${
-                  lobby.settings.carromFlipView
-                    ? 'bg-[#e8b838] text-[#161512] border-[#e8b838]'
-                    : 'bg-[#11352c] text-[#d6e4dc] border-[#265c4e]'
-                }`}
-              >
-                {lobby.settings.carromFlipView ? 'On' : 'Off'}
-              </button>
-            ) : (
-              <span className="font-f4t text-xs font-bold text-[#f4f1e8]">
-                {lobby.settings.carromFlipView ? 'On' : 'Off'}
-              </span>
-            )}
-          </div>
-        )}
-
-        <div className="flex items-center gap-2">
-          <span className="font-f4t text-xs font-semibold text-[#b4cabf]">Turn timer (30s):</span>
-          {isOwner ? (
-            <button
-              type="button"
-              onClick={() => onUpdateSettings({ turnTimerEnabled: !lobby.settings.turnTimerEnabled })}
-              className={`font-f4t min-h-[34px] px-3 rounded-lg text-xs font-bold border transition whitespace-nowrap cursor-pointer ${
-                lobby.settings.turnTimerEnabled
-                  ? 'bg-[#e8b838] text-[#161512] border-[#e8b838]'
-                  : 'bg-[#11352c] text-[#d6e4dc] border-[#265c4e]'
-              }`}
-            >
-              {lobby.settings.turnTimerEnabled ? 'On' : 'Off'}
-            </button>
-          ) : (
-            <span className="font-f4t text-xs font-bold text-[#f4f1e8]">
-              {lobby.settings.turnTimerEnabled ? 'On' : 'Off'}
-            </span>
-          )}
-        </div>
-
-        {isOwner && (
-          <div className="flex items-center gap-2">
-            <span className="font-f4t text-xs font-semibold text-[#b4cabf]">Bot level:</span>
-            <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[#081f19]">
-              {(['easy', 'medium', 'hard'] as BotDifficulty[]).map((lvl) => (
+        {/* Carrom 2P / 4P selector */}
+        {isCarrom &&
+          (isOwner ? (
+            <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#081f19] border border-[#1f4d41]">
+              {([2, 4] as const).map((cnt) => (
                 <button
-                  key={lvl}
+                  key={cnt}
                   type="button"
-                  onClick={() => onUpdateSettings({ botDifficulty: lvl })}
-                  className={`font-f4t px-2.5 py-1.5 rounded-md text-xs font-bold capitalize transition whitespace-nowrap cursor-pointer ${
-                    lobby.settings.botDifficulty === lvl
-                      ? 'bg-[#34c77b] text-[#081f19]'
-                      : 'text-[#b4cabf] hover:text-[#f4f1e8]'
+                  onClick={() => onSetPlayerCount(cnt)}
+                  className={`font-f4t h-8 px-3.5 rounded-lg text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+                    playerCount === cnt
+                      ? 'bg-[#1a5243] text-[#f4f1e8] ring-1 ring-[#3c836e]'
+                      : 'text-[#9abcb0] hover:text-[#f4f1e8]'
                   }`}
                 >
-                  {lvl}
+                  {cnt === 2 ? '2 Players' : '4 Players · 2v2'}
                 </button>
               ))}
             </div>
+          ) : (
+            <span className="font-f4t text-[11px] font-bold uppercase tracking-wider text-[#8fb8a9] px-2.5 py-1 rounded-lg bg-[#081f19] border border-[#1f4d41]">
+              {playerCount === 2 ? '2 Players · 1v1' : '4 Players · 2v2'}
+            </span>
+          ))}
+
+        {/* Seats Layout */}
+        {playerCount === 4 ? (
+          <div className="w-full flex flex-col sm:flex-row items-center justify-center gap-5 sm:gap-6 py-1">
+            {/* White Team (Seats 0 & 2) */}
+            <div className="flex flex-col items-center gap-2.5">
+              <span className="font-f4t text-[11px] font-bold uppercase tracking-[0.12em] text-[#e8d9b5]">
+                Team White
+              </span>
+              <div className="flex items-start justify-center gap-3 sm:gap-4">
+                {renderSeatSlot(activeSeats[0], true)}
+                {renderSeatSlot(activeSeats[2], true)}
+              </div>
+            </div>
+
+            <span className="font-f4t text-xs font-extrabold tracking-[0.18em] text-[#e8b838] select-none">
+              VS
+            </span>
+
+            {/* Black Team (Seats 1 & 3) */}
+            <div className="flex flex-col items-center gap-2.5">
+              <span className="font-f4t text-[11px] font-bold uppercase tracking-[0.12em] text-[#b4cabf]">
+                Team Black
+              </span>
+              <div className="flex items-start justify-center gap-3 sm:gap-4">
+                {renderSeatSlot(activeSeats[1], true)}
+                {renderSeatSlot(activeSeats[3], true)}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="w-full flex items-start justify-center gap-5 sm:gap-10 py-2">
+            {renderSeatSlot(activeSeats[0], false)}
+            <span className="font-f4t text-xs sm:text-sm font-extrabold tracking-[0.18em] text-[#e8b838] pt-7 select-none">
+              VS
+            </span>
+            {renderSeatSlot(activeSeats[1], false)}
           </div>
         )}
-      </div>
 
-      {/* Spectators */}
-      {lobby.spectatorIds.length > 0 && (
-        <div className="flex flex-col gap-2">
-          <div className="font-f4t text-xs font-semibold text-[#b4cabf] inline-flex items-center gap-1.5">
-            <Users className="w-3.5 h-3.5" />
-            <span>Spectators ({lobby.spectatorIds.length})</span>
+        {/* Quick Fill Bots for 4P Carrom */}
+        {isOwner && playerCount === 4 && openCount >= 2 && (
+          <button
+            type="button"
+            onClick={onFillBots}
+            className="font-f4t h-8 px-3.5 rounded-lg bg-[#0a231d] border border-[#2a6251] text-[#b4cabf] text-xs font-semibold hover:text-[#f4f1e8] hover:border-[#34c77b] transition inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Bot className="w-3.5 h-3.5 text-[#34c77b]" />
+            Fill {openCount} open {openCount === 1 ? 'seat' : 'seats'} with Bots
+          </button>
+        )}
+
+        {/* Collapsible Room Settings */}
+        {settingsOpen && (
+          <div className="w-full rounded-2xl bg-[#09221c] border border-[#225244] px-4 py-3 flex flex-wrap items-center justify-center gap-x-5 gap-y-2.5 fade-in-slide">
+            {lobby.gameId === 'guti3' && (
+              <div className="flex items-center gap-2">
+                <span className="font-f4t text-xs font-semibold text-[#b4cabf]">Mode:</span>
+                {isOwner ? (
+                  <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[#061813]">
+                    <button
+                      type="button"
+                      onClick={() => onUpdateSettings({ guti3Variant: 'slide' })}
+                      className={`font-f4t px-2.5 py-1 rounded-md text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+                        lobby.settings.guti3Variant === 'slide'
+                          ? 'bg-[#e8b838] text-[#161512]'
+                          : 'text-[#b4cabf] hover:text-[#f4f1e8]'
+                      }`}
+                    >
+                      Classic Slide
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onUpdateSettings({ guti3Variant: 'place_and_slide' })}
+                      className={`font-f4t px-2.5 py-1 rounded-md text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+                        lobby.settings.guti3Variant === 'place_and_slide'
+                          ? 'bg-[#e8b838] text-[#161512]'
+                          : 'text-[#b4cabf] hover:text-[#f4f1e8]'
+                      }`}
+                    >
+                      Place &amp; Slide
+                    </button>
+                  </div>
+                ) : (
+                  <span className="font-f4t text-xs font-bold text-[#f4f1e8]">
+                    {lobby.settings.guti3Variant === 'slide' ? 'Classic Slide' : 'Place & Slide'}
+                  </span>
+                )}
+              </div>
+            )}
+
+            {lobby.gameId === 'guti16' && (
+              <div className="flex items-center gap-2">
+                <span className="font-f4t text-xs font-semibold text-[#b4cabf]">Forced capture:</span>
+                {isOwner ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateSettings({ guti16ForcedCapture: !lobby.settings.guti16ForcedCapture })
+                    }
+                    className={`font-f4t h-7 px-3 rounded-lg text-xs font-bold border transition whitespace-nowrap cursor-pointer ${
+                      lobby.settings.guti16ForcedCapture
+                        ? 'bg-[#e8b838] text-[#161512] border-[#e8b838]'
+                        : 'bg-[#11352c] text-[#d6e4dc] border-[#265c4e]'
+                    }`}
+                  >
+                    {lobby.settings.guti16ForcedCapture ? 'On' : 'Off'}
+                  </button>
+                ) : (
+                  <span className="font-f4t text-xs font-bold text-[#f4f1e8]">
+                    {lobby.settings.guti16ForcedCapture ? 'On' : 'Off'}
+                  </span>
+                )}
+              </div>
+            )}
+
+            {isCarrom && playerCount === 2 && (
+              <div className="flex items-center gap-2">
+                <span className="font-f4t text-xs font-semibold text-[#b4cabf]">Flip Seat 2 view:</span>
+                {isOwner ? (
+                  <button
+                    type="button"
+                    onClick={() => onUpdateSettings({ carromFlipView: !lobby.settings.carromFlipView })}
+                    className={`font-f4t h-7 px-3 rounded-lg text-xs font-bold border transition whitespace-nowrap cursor-pointer ${
+                      lobby.settings.carromFlipView
+                        ? 'bg-[#e8b838] text-[#161512] border-[#e8b838]'
+                        : 'bg-[#11352c] text-[#d6e4dc] border-[#265c4e]'
+                    }`}
+                  >
+                    {lobby.settings.carromFlipView ? 'On' : 'Off'}
+                  </button>
+                ) : (
+                  <span className="font-f4t text-xs font-bold text-[#f4f1e8]">
+                    {lobby.settings.carromFlipView ? 'On' : 'Off'}
+                  </span>
+                )}
+              </div>
+            )}
+
+            <div className="flex items-center gap-2">
+              <span className="font-f4t text-xs font-semibold text-[#b4cabf]">Turn timer (30s):</span>
+              {isOwner ? (
+                <button
+                  type="button"
+                  onClick={() => onUpdateSettings({ turnTimerEnabled: !lobby.settings.turnTimerEnabled })}
+                  className={`font-f4t h-7 px-3 rounded-lg text-xs font-bold border transition whitespace-nowrap cursor-pointer ${
+                    lobby.settings.turnTimerEnabled
+                      ? 'bg-[#e8b838] text-[#161512] border-[#e8b838]'
+                      : 'bg-[#11352c] text-[#d6e4dc] border-[#265c4e]'
+                  }`}
+                >
+                  {lobby.settings.turnTimerEnabled ? 'On' : 'Off'}
+                </button>
+              ) : (
+                <span className="font-f4t text-xs font-bold text-[#f4f1e8]">
+                  {lobby.settings.turnTimerEnabled ? 'On' : 'Off'}
+                </span>
+              )}
+            </div>
+
+            {isOwner && (
+              <div className="flex items-center gap-2">
+                <span className="font-f4t text-xs font-semibold text-[#b4cabf]">Bot level:</span>
+                <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[#061813]">
+                  {(['easy', 'medium', 'hard'] as BotDifficulty[]).map((lvl) => (
+                    <button
+                      key={lvl}
+                      type="button"
+                      onClick={() => onUpdateSettings({ botDifficulty: lvl })}
+                      className={`font-f4t px-2.5 py-1 rounded-md text-xs font-bold capitalize transition whitespace-nowrap cursor-pointer ${
+                        lobby.settings.botDifficulty === lvl
+                          ? 'bg-[#34c77b] text-[#081f19]'
+                          : 'text-[#b4cabf] hover:text-[#f4f1e8]'
+                      }`}
+                    >
+                      {lvl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
-          <div className="flex flex-wrap gap-2">
+        )}
+
+        {/* Spectators strip (only shown when spectators are present) */}
+        {lobby.spectatorIds.length > 0 && (
+          <div className="w-full flex flex-wrap items-center justify-center gap-2 pt-1">
+            <span className="font-f4t text-[11px] font-semibold text-[#9abcb0] inline-flex items-center gap-1">
+              <Users className="w-3.5 h-3.5" />
+              Spectators ({lobby.spectatorIds.length}):
+            </span>
             {lobby.spectatorIds.map((uid) => (
               <div
                 key={uid}
-                className="flex items-center gap-2 bg-[#11352c] border border-[#205245] rounded-lg px-2.5 py-1.5"
+                className="flex items-center gap-1.5 bg-[#09221c] border border-[#225244] rounded-full px-2 py-1"
               >
-                <F4TAvatar userId={uid} inFree4Talk={inFree4Talk} sizeClass="w-6 h-6" />
+                <F4TAvatar userId={uid} inFree4Talk={inFree4Talk} sizeClass="w-5 h-5" />
                 <F4TName
                   userId={uid}
                   fallbackLabel="Spectator"
                   inFree4Talk={inFree4Talk}
-                  widthClass="w-[86px]"
-                  fontSize="12px"
+                  widthClass="w-[74px]"
+                  fontSize="11px"
                   fontWeight="600"
-                  lineHeight="16px"
+                  lineHeight="14px"
                   color="#F4F1E8"
                 />
                 {isOwner && uid !== meId && (
                   <button
                     type="button"
                     onClick={() => onKick(uid)}
-                    className="font-f4t text-[11px] font-bold text-[#ff9f9b] hover:text-[#ffffff] px-1.5 py-0.5 rounded cursor-pointer"
+                    className="font-f4t text-[10px] font-bold text-[#ff9f9b] hover:text-white px-1 cursor-pointer"
                     title="Kick spectator (30s cooldown)"
                   >
                     Kick
@@ -427,40 +525,47 @@ export const LobbyPanel: React.FC<LobbyPanelProps> = ({
               </div>
             ))}
           </div>
-        </div>
-      )}
-
-      {/* Bottom Start bar */}
-      <div className="mt-auto pt-2 flex flex-wrap items-center justify-between gap-3">
-        <p className="font-f4t text-xs text-[#b4cabf]">
-          {bothSeatsReady
-            ? isOwner
-              ? 'Both seats are ready. Start whenever everyone is set.'
-              : 'Waiting for the room owner to start the match.'
-            : isOwner
-            ? 'Wait for a friend to join or add a Bot to fill the open seat.'
-            : 'Take an open seat or watch as a spectator.'}
-        </p>
-
-        {isOwner && (
-          <button
-            type="button"
-            disabled={!bothSeatsReady}
-            onClick={onStart}
-            className="font-f4t min-h-[44px] px-6 rounded-xl bg-[#e8b838] text-[#161512] font-bold text-sm hover:brightness-105 disabled:opacity-40 disabled:cursor-not-allowed transition whitespace-nowrap inline-flex items-center gap-2 cursor-pointer"
-          >
-            <Play className="w-4 h-4 fill-current" />
-            Start Match
-          </button>
         )}
-      </div>
 
-      {inFree4Talk && isOwner && (
-        <div className="font-f4t flex items-center gap-1.5 text-[11px] text-[#90afa1]">
-          <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-          <span>Kicked players must wait 30 seconds before rejoining this room.</span>
+        {/* Bottom Cancel + Start Match Bar */}
+        <div className="w-full flex items-center gap-3 pt-2">
+          {isOwner ? (
+            <button
+              type="button"
+              onClick={onCloseRoom}
+              className="font-f4t h-[46px] px-5 rounded-2xl bg-[#0a241d] border border-[#2b6252] text-[#f4f1e8] text-sm font-bold hover:bg-[#12382e] transition whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+              Cancel
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onLeaveRoom}
+              className="font-f4t h-[46px] px-5 rounded-2xl bg-[#0a241d] border border-[#2b6252] text-[#f4f1e8] text-sm font-bold hover:bg-[#12382e] transition whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+              Leave
+            </button>
+          )}
+
+          {isOwner ? (
+            <button
+              type="button"
+              disabled={!allSeatsReady}
+              onClick={onStart}
+              className="font-f4t flex-1 h-[46px] px-6 rounded-2xl bg-[#e8b838] text-[#161512] text-sm font-extrabold hover:brightness-105 disabled:opacity-45 disabled:hover:brightness-100 disabled:cursor-not-allowed transition whitespace-nowrap inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Play className="w-4 h-4 fill-current" />
+              Start Match
+            </button>
+          ) : (
+            <div className="font-f4t flex-1 h-[46px] px-4 rounded-2xl bg-[#0a241d] border border-[#205042] text-[#b4cabf] text-xs sm:text-sm font-semibold inline-flex items-center justify-center whitespace-nowrap">
+              {allSeatsReady ? 'Waiting for host to start...' : 'Waiting for players...'}
+            </div>
+          )}
         </div>
-      )}
+      </div>
     </div>
   );
 };

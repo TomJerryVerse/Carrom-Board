@@ -7,7 +7,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
-  Bot,
   Clock,
   Palette,
   RotateCcw,
@@ -19,6 +18,7 @@ import {
 import { f4tSdk } from './free4talk/sdk';
 import {
   GAME_META,
+  teamOfSeat,
   type BannerNotice,
   type BotDifficulty,
   type CarromState,
@@ -30,6 +30,7 @@ import {
   type PlayMode,
   type PlayerSlot,
   type RoomSettings,
+  type SeatIndex,
   type SeatInfo,
 } from './types/game';
 import { F4TAvatar, F4TName } from './components/F4TIdentity';
@@ -51,10 +52,11 @@ import {
 } from './games/guti16/engine';
 import { Guti16Board } from './games/guti16/Guti16Board';
 import {
-  baselineYForSlot,
   createCarromState,
-  findClosestClearBaselineX,
+  findClosestClearBaselinePos,
+  normFromBaselinePoint,
   resolveCarromShotEnd,
+  sideForSeat,
   type ShotTelemetry,
 } from './games/carrom/physics';
 import { chooseCarromBotShot } from './games/carrom/bot';
@@ -87,23 +89,30 @@ function createDefaultSettings(): RoomSettings {
     guti3Variant: 'slide',
     guti16ForcedCapture: false,
     carromFlipView: true,
+    carromPlayerCount: 4,
     turnTimerEnabled: false,
     botDifficulty: 'medium',
   };
 }
 
+function makeEmptySeats(count: 2 | 4): SeatInfo[] {
+  return Array.from({ length: count }, (_, idx) => ({
+    slot: idx as SeatIndex,
+    kind: 'empty' as const,
+  }));
+}
+
 function createEmptyLobby(ownerId: string | null, gameId: GameId = 'guti3'): LobbyState {
+  const settings = createDefaultSettings();
+  const count: 2 | 4 = gameId === 'carrom' ? settings.carromPlayerCount : 2;
   return {
     active: false,
     ownerId,
     gameId,
     screen: 'TITLE',
-    seats: [
-      { slot: 0, kind: 'empty' },
-      { slot: 1, kind: 'empty' },
-    ],
+    seats: makeEmptySeats(count),
     spectatorIds: [],
-    settings: createDefaultSettings(),
+    settings,
     kickedUntil: {},
     matchNumber: 0,
   };
@@ -143,7 +152,6 @@ export default function App() {
   // UI & room state
   const [selectedTitleGame, setSelectedTitleGame] = useState<GameId>(DEFAULT_GAME_ID);
   const [playMode, setPlayMode] = useState<PlayMode>('friends');
-  const [ownerTab, setOwnerTab] = useState<'friends' | 'solo'>('friends');
   const [lobby, setLobby] = useState<LobbyState>(() => createEmptyLobby(null, DEFAULT_GAME_ID));
   const [joinedRoom, setJoinedRoom] = useState<boolean>(false);
   const [soloDifficulty, setSoloDifficulty] = useState<BotDifficulty>('medium');
@@ -182,6 +190,7 @@ export default function App() {
     vx: number;
     vy: number;
     turn: PlayerSlot;
+    activeSeat?: SeatIndex;
     isBotPreview?: boolean;
   } | null>(null);
   const [carromStrikerPreview, setCarromStrikerPreview] = useState<number | null>(null);
@@ -290,7 +299,7 @@ export default function App() {
         setGuti16State(s);
         return s;
       }
-      const s = createCarromState();
+      const s = createCarromState(settings.carromPlayerCount);
       carromRef.current = s;
       setCarromState(s);
       return s;
@@ -312,16 +321,13 @@ export default function App() {
         return { next: current };
       }
 
-      const seats: [SeatInfo, SeatInfo] = [
-        { ...current.seats[0] },
-        { ...current.seats[1] },
-      ];
+      const seats: SeatInfo[] = current.seats.map((s) => ({ ...s }));
       let spectatorIds = current.spectatorIds.filter((id) => id !== userId);
 
       // Prefer first empty seat; otherwise put as spectator
       const emptyIdx = seats.findIndex((s) => s.kind === 'empty');
       if (emptyIdx !== -1) {
-        seats[emptyIdx] = { slot: emptyIdx as PlayerSlot, kind: 'human', userId };
+        seats[emptyIdx] = { slot: emptyIdx as SeatIndex, kind: 'human', userId };
       } else {
         spectatorIds = [...spectatorIds, userId];
       }
@@ -342,14 +348,9 @@ export default function App() {
   );
 
   const removeUserFromLobby = useCallback((current: LobbyState, userId: string): LobbyState => {
-    const seats: [SeatInfo, SeatInfo] = [
-      current.seats[0].kind === 'human' && current.seats[0].userId === userId
-        ? { slot: 0, kind: 'empty' }
-        : { ...current.seats[0] },
-      current.seats[1].kind === 'human' && current.seats[1].userId === userId
-        ? { slot: 1, kind: 'empty' }
-        : { ...current.seats[1] },
-    ];
+    const seats: SeatInfo[] = current.seats.map((s) =>
+      s.kind === 'human' && s.userId === userId ? { slot: s.slot, kind: 'empty' } : { ...s }
+    );
     const spectatorIds = current.spectatorIds.filter((id) => id !== userId);
     return { ...current, seats, spectatorIds };
   }, []);
@@ -437,25 +438,29 @@ export default function App() {
       sy: number,
       vx: number,
       vy: number,
-      expectedSlot?: PlayerSlot,
+      expectedSeat?: SeatIndex,
       isBotPreview = false
     ) => {
       const current = carromRef.current;
       if (current.phase !== 'aim' || current.winner !== null) return false;
-      if (expectedSlot !== undefined && current.turn !== expectedSlot) return false;
+      const activeSeatIdx: SeatIndex = current.activeSeat ?? current.turn;
+      if (expectedSeat !== undefined && activeSeatIdx !== expectedSeat) return false;
 
-      const clampedX = findClosestClearBaselineX(sx, current.turn, current.coins);
-      const clampedY = baselineYForSlot(current.turn);
+      const playerCount: 2 | 4 = current.playerCount ?? 2;
+      const side = sideForSeat(activeSeatIdx, playerCount);
+      const norm = normFromBaselinePoint(sx, sy, side);
+      const pos = findClosestClearBaselinePos(norm, side, current.coins);
       const shotId = shotCounterRef.current++;
 
       const nextState: CarromState = {
         ...current,
         phase: 'moving',
         shotId,
+        activeSeat: activeSeatIdx,
         striker: {
           ...current.striker,
-          x: clampedX,
-          y: clampedY,
+          x: pos.x,
+          y: pos.y,
           vx,
           vy,
           pocketed: false,
@@ -466,11 +471,12 @@ export default function App() {
       setCarromStrikerPreview(null);
       setCarromPendingShot({
         shotId,
-        sx: clampedX,
-        sy: clampedY,
+        sx: pos.x,
+        sy: pos.y,
         vx,
         vy,
         turn: current.turn,
+        activeSeat: activeSeatIdx,
         isBotPreview,
       });
 
@@ -479,11 +485,12 @@ export default function App() {
           {
             type: 'CARROM_SHOT',
             shotId,
-            sx: clampedX,
-            sy: clampedY,
+            sx: pos.x,
+            sy: pos.y,
             vx,
             vy,
             turn: current.turn,
+            activeSeat: activeSeatIdx,
           },
           'TCP'
         );
@@ -561,14 +568,9 @@ export default function App() {
         }
 
         if (payload.type === 'REQ_STAND') {
-          const seats: [SeatInfo, SeatInfo] = [
-            curLobby.seats[0].kind === 'human' && curLobby.seats[0].userId === fromId
-              ? { slot: 0, kind: 'empty' }
-              : { ...curLobby.seats[0] },
-            curLobby.seats[1].kind === 'human' && curLobby.seats[1].userId === fromId
-              ? { slot: 1, kind: 'empty' }
-              : { ...curLobby.seats[1] },
-          ];
+          const seats: SeatInfo[] = curLobby.seats.map((s) =>
+            s.kind === 'human' && s.userId === fromId ? { slot: s.slot, kind: 'empty' } : { ...s }
+          );
           const spectators = curLobby.spectatorIds.includes(fromId)
             ? curLobby.spectatorIds
             : [...curLobby.spectatorIds, fromId];
@@ -580,9 +582,9 @@ export default function App() {
           const kickedUntil = curLobby.kickedUntil[fromId] ?? 0;
           if (kickedUntil > Date.now()) return;
           const targetSeat = curLobby.seats[payload.slot];
-          if (targetSeat.kind !== 'empty') return;
+          if (!targetSeat || targetSeat.kind !== 'empty') return;
           const cleared = removeUserFromLobby(curLobby, fromId);
-          const seats: [SeatInfo, SeatInfo] = [{ ...cleared.seats[0] }, { ...cleared.seats[1] }];
+          const seats: SeatInfo[] = cleared.seats.map((s) => ({ ...s }));
           seats[payload.slot] = { slot: payload.slot, kind: 'human', userId: fromId };
           commitLobby({ ...cleared, seats });
           return;
@@ -595,25 +597,31 @@ export default function App() {
         if (!senderSeat) return;
 
         if (payload.type === 'REQ_GUTI3_MOVE' && curLobby.gameId === 'guti3') {
-          commitGuti3Move(payload.from, payload.to, senderSeat.slot);
+          commitGuti3Move(payload.from, payload.to, teamOfSeat(senderSeat.slot));
           return;
         }
         if (payload.type === 'REQ_GUTI16_MOVE' && curLobby.gameId === 'guti16') {
-          commitGuti16Move(payload.from, payload.to, senderSeat.slot);
+          commitGuti16Move(payload.from, payload.to, teamOfSeat(senderSeat.slot));
           return;
         }
         if (payload.type === 'REQ_GUTI16_END_CHAIN' && curLobby.gameId === 'guti16') {
-          commitGuti16EndChain(senderSeat.slot);
+          commitGuti16EndChain(teamOfSeat(senderSeat.slot));
           return;
         }
         if (payload.type === 'REQ_CARROM_STRIKER' && curLobby.gameId === 'carrom') {
-          if (carromRef.current.turn === senderSeat.slot && carromRef.current.phase === 'aim') {
+          const activeSeatIdx: SeatIndex = carromRef.current.activeSeat ?? carromRef.current.turn;
+          if (activeSeatIdx === senderSeat.slot && carromRef.current.phase === 'aim') {
             setCarromStrikerPreview(payload.xNorm);
             for (const p of f4tSdk.participants) {
               if (p.id !== f4tSdk.me?.id && p.id !== fromId) {
                 f4tSdk.sendTo(
                   p.id,
-                  { type: 'CARROM_STRIKER_PREVIEW', xNorm: payload.xNorm, turn: senderSeat.slot },
+                  {
+                    type: 'CARROM_STRIKER_PREVIEW',
+                    xNorm: payload.xNorm,
+                    turn: carromRef.current.turn,
+                    activeSeat: activeSeatIdx,
+                  },
                   'UDP'
                 );
               }
@@ -731,7 +739,8 @@ export default function App() {
         const myCurrentSeat = lobbyRef.current.seats.find(
           (s) => s.kind === 'human' && s.userId === myUserId
         );
-        if (myCurrentSeat && myCurrentSeat.slot === payload.turn) return;
+        const targetSeat = payload.activeSeat ?? payload.turn;
+        if (myCurrentSeat && myCurrentSeat.slot === targetSeat) return;
         setCarromStrikerPreview(payload.xNorm);
         return;
       }
@@ -745,9 +754,11 @@ export default function App() {
           return;
         }
         setCarromStrikerPreview(null);
+        const shotSeat: SeatIndex = payload.activeSeat ?? payload.turn;
         const movingState: CarromState = {
           ...carromRef.current,
           turn: payload.turn,
+          activeSeat: shotSeat,
           phase: 'moving',
           shotId: payload.shotId,
         };
@@ -760,6 +771,7 @@ export default function App() {
           vx: payload.vx,
           vy: payload.vy,
           turn: payload.turn,
+          activeSeat: shotSeat,
           isBotPreview: false,
         });
       }
@@ -882,8 +894,10 @@ export default function App() {
     playMode === 'local'
       ? null
       : lobby.seats.find((s) => s.kind === 'human' && s.userId === meId) ?? null;
-  const mySlot: PlayerSlot | null =
+  const mySeatIdx: SeatIndex | null =
     playMode === 'local' ? null : activeSeat?.slot ?? null;
+  const mySlot: PlayerSlot | null =
+    playMode === 'local' ? null : mySeatIdx !== null ? teamOfSeat(mySeatIdx) : null;
 
   // Can current client make moves right now?
   const currentTurnSlot: PlayerSlot =
@@ -893,13 +907,20 @@ export default function App() {
       ? guti16State.turn
       : carromState.turn;
 
-  const currentSeatInfo = lobby.seats[currentTurnSlot];
+  const carromActiveSeat: SeatIndex = carromState.activeSeat ?? carromState.turn;
+  const currentActiveSeatIdx: SeatIndex =
+    activeGameId === 'carrom' ? carromActiveSeat : currentTurnSlot;
+
+  const currentSeatInfo = lobby.seats[currentActiveSeatIdx] ?? lobby.seats[currentTurnSlot];
   const isHumanTurn = currentSeatInfo.kind === 'human';
   const canInteractBoard =
     effectiveScreen === 'PLAYING' &&
     (playMode === 'local'
       ? true
-      : isHumanTurn && mySlot === currentTurnSlot);
+      : isHumanTurn &&
+        (activeGameId === 'carrom'
+          ? mySeatIdx === carromActiveSeat
+          : mySlot === currentTurnSlot));
 
   // ── Automatic Bot Turns (Host/Solo only) ──
   useEffect(() => {
@@ -911,8 +932,8 @@ export default function App() {
     if (effectiveScreen !== 'PLAYING' || !isHost) return;
     if (playMode === 'local') return;
 
-    const seat = lobby.seats[currentTurnSlot];
-    if (seat.kind !== 'bot') return;
+    const seat = lobby.seats[currentActiveSeatIdx];
+    if (!seat || seat.kind !== 'bot') return;
 
     const difficulty = seat.botDifficulty ?? lobby.settings.botDifficulty;
 
@@ -942,8 +963,13 @@ export default function App() {
     if (activeGameId === 'carrom') {
       if (carromState.winner !== null || carromState.phase !== 'aim') return;
       botTimerRef.current = window.setTimeout(() => {
-        const shot = chooseCarromBotShot(carromRef.current, currentTurnSlot, difficulty);
-        launchCarromShot(shot.sx, shot.sy, shot.vx, shot.vy, currentTurnSlot, true);
+        const shot = chooseCarromBotShot(
+          carromRef.current,
+          currentTurnSlot,
+          difficulty,
+          carromActiveSeat
+        );
+        launchCarromShot(shot.sx, shot.sy, shot.vx, shot.vy, carromActiveSeat, true);
       }, 650);
     }
   }, [
@@ -954,6 +980,8 @@ export default function App() {
     lobby.settings.botDifficulty,
     activeGameId,
     currentTurnSlot,
+    currentActiveSeatIdx,
+    carromActiveSeat,
     guti3State.moveCount,
     guti3State.winner,
     guti16State.moveCount,
@@ -1050,14 +1078,20 @@ export default function App() {
     if (activeGameId === 'carrom') {
       const cur = carromRef.current;
       if (cur.phase !== 'aim' || cur.winner !== null) return;
-      const nextTurn: PlayerSlot = cur.turn === 0 ? 1 : 0;
+      const playerCount: 2 | 4 = cur.playerCount ?? 2;
+      const curSeat: SeatIndex = cur.activeSeat ?? cur.turn;
+      const nextSeat: SeatIndex = (((curSeat + 1) % playerCount) as SeatIndex);
+      const nextTurn: PlayerSlot = playerCount === 4 ? teamOfSeat(nextSeat) : cur.turn === 0 ? 1 : 0;
+      const nextSide = sideForSeat(nextSeat, playerCount);
+      const nextPos = findClosestClearBaselinePos(0.5, nextSide, cur.coins);
       const nextState: CarromState = {
         ...cur,
         turn: nextTurn,
+        activeSeat: nextSeat,
         phase: 'aim',
         striker: {
-          x: findClosestClearBaselineX(cur.striker.x, nextTurn, cur.coins),
-          y: baselineYForSlot(nextTurn),
+          x: nextPos.x,
+          y: nextPos.y,
           vx: 0,
           vy: 0,
           pocketed: false,
@@ -1142,20 +1176,21 @@ export default function App() {
     setSeriesWins([0, 0]);
     lastScoredMatchRef.current = null;
     const ownerId = meId ?? f4tSdk.getOwnerId();
+    const settings = {
+      ...createDefaultSettings(),
+      botDifficulty: soloDifficulty,
+    };
+    const seatCount: 2 | 4 = gameId === 'carrom' ? settings.carromPlayerCount : 2;
+    const seats = makeEmptySeats(seatCount);
+    if (ownerId) seats[0] = { slot: 0, kind: 'human', userId: ownerId };
     const freshLobby: LobbyState = {
       active: true,
       ownerId,
       gameId,
       screen: 'LOBBY',
-      seats: [
-        ownerId ? { slot: 0, kind: 'human', userId: ownerId } : { slot: 0, kind: 'empty' },
-        { slot: 1, kind: 'empty' },
-      ],
+      seats,
       spectatorIds: [],
-      settings: {
-        ...createDefaultSettings(),
-        botDifficulty: soloDifficulty,
-      },
+      settings,
       kickedUntil: {},
       matchNumber: 0,
     };
@@ -1172,6 +1207,7 @@ export default function App() {
     const uid = meId ?? 'local-player';
     const settings: RoomSettings = {
       ...createDefaultSettings(),
+      carromPlayerCount: 2,
       botDifficulty: soloDifficulty,
     };
     const nextLobby: LobbyState = {
@@ -1199,7 +1235,7 @@ export default function App() {
     setPlayMode('local');
     setSeriesWins([0, 0]);
     lastScoredMatchRef.current = null;
-    const settings = createDefaultSettings();
+    const settings: RoomSettings = { ...createDefaultSettings(), carromPlayerCount: 2 };
     const nextLobby: LobbyState = {
       active: true,
       ownerId: 'local-host',
@@ -1258,7 +1294,33 @@ export default function App() {
     if (!isHost) return;
     setSeriesWins([0, 0]);
     lastScoredMatchRef.current = null;
-    commitLobby({ ...lobby, gameId });
+    const desiredCount: 2 | 4 = gameId === 'carrom' ? lobby.settings.carromPlayerCount : 2;
+    const nextSeats = makeEmptySeats(desiredCount);
+    for (let i = 0; i < Math.min(desiredCount, lobby.seats.length); i++) {
+      nextSeats[i] = { ...lobby.seats[i], slot: i as SeatIndex };
+    }
+    commitLobby({ ...lobby, gameId, seats: nextSeats });
+  };
+
+  const handleSetCarromPlayerCount = (count: 2 | 4) => {
+    if (!isHost || lobby.gameId !== 'carrom') return;
+    if (lobby.settings.carromPlayerCount === count && lobby.seats.length === count) return;
+    const nextSeats = makeEmptySeats(count);
+    let spectatorIds = [...lobby.spectatorIds];
+    for (let i = 0; i < lobby.seats.length; i++) {
+      const seat = lobby.seats[i];
+      if (i < count) {
+        nextSeats[i] = { ...seat, slot: i as SeatIndex };
+      } else if (seat.kind === 'human' && seat.userId && !spectatorIds.includes(seat.userId)) {
+        spectatorIds.push(seat.userId);
+      }
+    }
+    commitLobby({
+      ...lobby,
+      seats: nextSeats,
+      spectatorIds,
+      settings: { ...lobby.settings, carromPlayerCount: count },
+    });
   };
 
   const handleUpdateSettings = (patch: Partial<RoomSettings>) => {
@@ -1266,7 +1328,7 @@ export default function App() {
     commitLobby({ ...lobby, settings: { ...lobby.settings, ...patch } });
   };
 
-  const handleSit = (slot: PlayerSlot) => {
+  const handleSit = (slot: SeatIndex) => {
     if (playMode === 'friends' && inFree4Talk && !isRoomOwner) {
       const ownerId = lobby.ownerId ?? f4tSdk.getOwnerId();
       if (ownerId) f4tSdk.sendTo(ownerId, { type: 'REQ_SIT', slot }, 'TCP');
@@ -1274,8 +1336,8 @@ export default function App() {
     }
     if (!meId) return;
     const cleared = removeUserFromLobby(lobby, meId);
-    const seats: [SeatInfo, SeatInfo] = [{ ...cleared.seats[0] }, { ...cleared.seats[1] }];
-    if (seats[slot].kind === 'empty') {
+    const seats: SeatInfo[] = cleared.seats.map((s) => ({ ...s }));
+    if (seats[slot] && seats[slot].kind === 'empty') {
       seats[slot] = { slot, kind: 'human', userId: meId };
       commitLobby({ ...cleared, seats });
     }
@@ -1295,16 +1357,28 @@ export default function App() {
     commitLobby({ ...cleared, spectatorIds: spectators });
   };
 
-  const handleAddBot = (slot: PlayerSlot) => {
+  const handleAddBot = (slot: SeatIndex) => {
     if (!isHost) return;
-    const seats: [SeatInfo, SeatInfo] = [{ ...lobby.seats[0] }, { ...lobby.seats[1] }];
+    const seats: SeatInfo[] = lobby.seats.map((s) => ({ ...s }));
+    if (!seats[slot]) return;
     seats[slot] = { slot, kind: 'bot', botDifficulty: lobby.settings.botDifficulty };
     commitLobby({ ...lobby, seats });
   };
 
-  const handleRemoveBot = (slot: PlayerSlot) => {
+  const handleFillBots = () => {
     if (!isHost) return;
-    const seats: [SeatInfo, SeatInfo] = [{ ...lobby.seats[0] }, { ...lobby.seats[1] }];
+    const seats: SeatInfo[] = lobby.seats.map((s) =>
+      s.kind === 'empty'
+        ? { slot: s.slot, kind: 'bot', botDifficulty: lobby.settings.botDifficulty }
+        : { ...s }
+    );
+    commitLobby({ ...lobby, seats });
+  };
+
+  const handleRemoveBot = (slot: SeatIndex) => {
+    if (!isHost) return;
+    const seats: SeatInfo[] = lobby.seats.map((s) => ({ ...s }));
+    if (!seats[slot]) return;
     seats[slot] = { slot, kind: 'empty' };
     commitLobby({ ...lobby, seats });
   };
@@ -1326,8 +1400,9 @@ export default function App() {
 
   const handleStartMatch = () => {
     if (!isHost) return;
-    const bothFilled = lobby.seats[0].kind !== 'empty' && lobby.seats[1].kind !== 'empty';
-    if (!bothFilled) return;
+    const requiredCount = lobby.gameId === 'carrom' ? lobby.settings.carromPlayerCount : 2;
+    const allFilled = lobby.seats.slice(0, requiredCount).every((s) => s.kind !== 'empty');
+    if (!allFilled) return;
     const fresh = initializeGameState(lobby.gameId, lobby.settings);
     const nextLobby: LobbyState = {
       ...lobby,
@@ -1409,7 +1484,12 @@ export default function App() {
         if (ownerId) f4tSdk.sendTo(ownerId, { type: 'REQ_CARROM_STRIKER', xNorm }, 'UDP');
       } else {
         f4tSdk.broadcast(
-          { type: 'CARROM_STRIKER_PREVIEW', xNorm, turn: carromRef.current.turn },
+          {
+            type: 'CARROM_STRIKER_PREVIEW',
+            xNorm,
+            turn: carromRef.current.turn,
+            activeSeat: carromRef.current.activeSeat ?? carromRef.current.turn,
+          },
           'UDP'
         );
       }
@@ -1422,7 +1502,7 @@ export default function App() {
       if (ownerId) f4tSdk.sendTo(ownerId, { type: 'REQ_CARROM_SHOT', sx, sy, vx, vy }, 'TCP');
       return;
     }
-    launchCarromShot(sx, sy, vx, vy, mySlot ?? undefined, false);
+    launchCarromShot(sx, sy, vx, vy, mySeatIdx ?? undefined, false);
   };
 
   const handleCarromShotSettled = useCallback(
@@ -1500,7 +1580,7 @@ export default function App() {
 
   // ── Free4Talk Minimized Mode Bar ──
   if (isMinimized) {
-    const activeTurnSeat = lobby.seats[currentTurnSlot];
+    const activeTurnSeat = lobby.seats[currentActiveSeatIdx] ?? lobby.seats[currentTurnSlot];
     return (
       <div className="h-[100dvh] w-full bg-[#09221c] border border-[#24594a] px-3 flex items-center justify-between gap-2 font-f4t overflow-hidden">
         <div className="flex items-center gap-2 min-w-0">
@@ -1558,24 +1638,42 @@ export default function App() {
               : 'bg-[#0f2f27] border-[#1f4f42]'
           }`}
         >
-          <F4TAvatar
-            userId={lobby.seats[0].userId}
-            isBot={lobby.seats[0].kind === 'bot'}
-            inFree4Talk={inFree4Talk && playMode === 'friends'}
-            sizeClass="w-5 h-5 sm:w-6 sm:h-6"
-          />
-          <F4TName
-            userId={lobby.seats[0].userId}
-            fallbackLabel={getFallbackSeatName(0)}
-            isBot={lobby.seats[0].kind === 'bot'}
-            inFree4Talk={inFree4Talk && playMode === 'friends'}
-            widthClass="w-[52px] sm:w-[68px]"
-            fontSize="11px"
-            fontWeight="700"
-            lineHeight="14px"
-            color="#F4F1E8"
-            textAlign="left"
-          />
+          <div className="flex items-center -space-x-1.5 shrink-0">
+            <F4TAvatar
+              userId={lobby.seats[0].userId}
+              isBot={lobby.seats[0].kind === 'bot'}
+              inFree4Talk={inFree4Talk && playMode === 'friends'}
+              sizeClass="w-5 h-5 sm:w-6 sm:h-6"
+              ringClass={activeGameId === 'carrom' && lobby.seats.length === 4 && carromActiveSeat === 0 ? 'ring-2 ring-[#e8b838]' : undefined}
+            />
+            {activeGameId === 'carrom' && lobby.seats.length === 4 && lobby.seats[2] && (
+              <F4TAvatar
+                userId={lobby.seats[2].userId}
+                isBot={lobby.seats[2].kind === 'bot'}
+                inFree4Talk={inFree4Talk && playMode === 'friends'}
+                sizeClass="w-5 h-5 sm:w-6 sm:h-6"
+                ringClass={carromActiveSeat === 2 ? 'ring-2 ring-[#e8b838]' : undefined}
+              />
+            )}
+          </div>
+          {activeGameId === 'carrom' && lobby.seats.length === 4 ? (
+            <span className="text-[11px] font-bold text-[#f4f1e8] whitespace-nowrap">
+              White
+            </span>
+          ) : (
+            <F4TName
+              userId={lobby.seats[0].userId}
+              fallbackLabel={getFallbackSeatName(0)}
+              isBot={lobby.seats[0].kind === 'bot'}
+              inFree4Talk={inFree4Talk && playMode === 'friends'}
+              widthClass="w-[52px] sm:w-[68px]"
+              fontSize="11px"
+              fontWeight="700"
+              lineHeight="14px"
+              color="#F4F1E8"
+              textAlign="left"
+            />
+          )}
           {activeGameId !== 'guti3' && (
             <span className="text-[10px] font-bold text-[#9fc0b2] tabular-nums shrink-0">
               {activeGameId === 'guti16'
@@ -1681,24 +1779,42 @@ export default function App() {
                 : `${carromState.pocketedBlack}/9`}
             </span>
           )}
-          <F4TName
-            userId={lobby.seats[1].userId}
-            fallbackLabel={getFallbackSeatName(1)}
-            isBot={lobby.seats[1].kind === 'bot'}
-            inFree4Talk={inFree4Talk && playMode === 'friends'}
-            widthClass="w-[52px] sm:w-[68px]"
-            fontSize="11px"
-            fontWeight="700"
-            lineHeight="14px"
-            color="#F4F1E8"
-            textAlign="right"
-          />
-          <F4TAvatar
-            userId={lobby.seats[1].userId}
-            isBot={lobby.seats[1].kind === 'bot'}
-            inFree4Talk={inFree4Talk && playMode === 'friends'}
-            sizeClass="w-5 h-5 sm:w-6 sm:h-6"
-          />
+          {activeGameId === 'carrom' && lobby.seats.length === 4 ? (
+            <span className="text-[11px] font-bold text-[#f4f1e8] whitespace-nowrap">
+              Black
+            </span>
+          ) : (
+            <F4TName
+              userId={lobby.seats[1].userId}
+              fallbackLabel={getFallbackSeatName(1)}
+              isBot={lobby.seats[1].kind === 'bot'}
+              inFree4Talk={inFree4Talk && playMode === 'friends'}
+              widthClass="w-[52px] sm:w-[68px]"
+              fontSize="11px"
+              fontWeight="700"
+              lineHeight="14px"
+              color="#F4F1E8"
+              textAlign="right"
+            />
+          )}
+          <div className="flex items-center -space-x-1.5 shrink-0">
+            {activeGameId === 'carrom' && lobby.seats.length === 4 && lobby.seats[3] && (
+              <F4TAvatar
+                userId={lobby.seats[3].userId}
+                isBot={lobby.seats[3].kind === 'bot'}
+                inFree4Talk={inFree4Talk && playMode === 'friends'}
+                sizeClass="w-5 h-5 sm:w-6 sm:h-6"
+                ringClass={carromActiveSeat === 3 ? 'ring-2 ring-[#e8b838]' : undefined}
+              />
+            )}
+            <F4TAvatar
+              userId={lobby.seats[1].userId}
+              isBot={lobby.seats[1].kind === 'bot'}
+              inFree4Talk={inFree4Talk && playMode === 'friends'}
+              sizeClass="w-5 h-5 sm:w-6 sm:h-6"
+              ringClass={activeGameId === 'carrom' && lobby.seats.length === 4 && carromActiveSeat === 1 ? 'ring-2 ring-[#e8b838]' : undefined}
+            />
+          </div>
         </div>
       </div>
     ) : null;
@@ -1930,11 +2046,7 @@ export default function App() {
               /* Owner (in Free4Talk) OR Standalone mode */
               <>
                 {(() => {
-                  const hasModeTabs = inFree4Talk && isRoomOwner;
-                  const hasBotPicker = !inFree4Talk || ownerTab === 'solo';
-                  if (!hasModeTabs && !hasBotPicker) return null;
-
-                  const controlsContent = (
+                  const controlsContent = !inFree4Talk ? (
                     <div
                       onClick={(e) => e.stopPropagation()}
                       className={
@@ -1943,84 +2055,41 @@ export default function App() {
                           : 'mx-auto rounded-2xl bg-[#11352c] border border-[#205245] p-2 sm:px-3.5 sm:py-2 shadow-[0_8px_22px_rgba(0,0,0,0.28)] flex flex-wrap items-center justify-center gap-2.5'
                       }
                     >
-                      {hasModeTabs && (
+                      <div
+                        className={`inline-flex items-center gap-2 text-xs ${
+                          IS_SINGLE_GAME ? 'w-full justify-between' : ''
+                        }`}
+                      >
+                        <span className="text-[#b4cabf] font-semibold pl-1">Bot</span>
                         <div
-                          className={`inline-flex items-center gap-1 p-1 rounded-xl bg-[#081f19] border border-[#1f4d41] ${
-                            IS_SINGLE_GAME ? 'w-full' : ''
+                          className={`inline-flex items-center gap-1 p-0.5 rounded-lg bg-[#081f19] border border-[#1f4d41] ${
+                            IS_SINGLE_GAME ? 'flex-1' : ''
                           }`}
                         >
-                          <button
-                            type="button"
-                            onClick={() => setOwnerTab('friends')}
-                            className={`min-h-[36px] px-3.5 rounded-lg text-xs sm:text-sm font-bold transition whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer ${
-                              IS_SINGLE_GAME ? 'flex-1' : ''
-                            } ${
-                              ownerTab === 'friends'
-                                ? 'bg-[#e8b838] text-[#161512]'
-                                : 'text-[#b4cabf] hover:text-[#f4f1e8]'
-                            }`}
-                          >
-                            <Users className="w-3.5 h-3.5" />
-                            Friends
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setOwnerTab('solo')}
-                            className={`min-h-[36px] px-3.5 rounded-lg text-xs sm:text-sm font-bold transition whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer ${
-                              IS_SINGLE_GAME ? 'flex-1' : ''
-                            } ${
-                              ownerTab === 'solo'
-                                ? 'bg-[#e8b838] text-[#161512]'
-                                : 'text-[#b4cabf] hover:text-[#f4f1e8]'
-                            }`}
-                          >
-                            <Bot className="w-3.5 h-3.5" />
-                            Solo
-                          </button>
+                          {(['easy', 'medium', 'hard'] as BotDifficulty[]).map((lvl) => (
+                            <button
+                              key={lvl}
+                              type="button"
+                              onClick={() => setSoloDifficulty(lvl)}
+                              className={`min-h-[32px] px-2.5 sm:px-3 rounded-md font-bold capitalize transition whitespace-nowrap cursor-pointer ${
+                                IS_SINGLE_GAME ? 'flex-1' : ''
+                              } ${
+                                soloDifficulty === lvl
+                                  ? 'bg-[#34c77b] text-[#071f1a]'
+                                  : 'text-[#b4cabf] hover:text-[#f4f1e8]'
+                              }`}
+                            >
+                              {lvl}
+                            </button>
+                          ))}
                         </div>
-                      )}
-
-                      {hasModeTabs && hasBotPicker && !IS_SINGLE_GAME && (
-                        <span className="hidden sm:block w-px h-6 bg-[#24594a]" aria-hidden="true" />
-                      )}
-
-                      {hasBotPicker && (
-                        <div
-                          className={`inline-flex items-center gap-2 text-xs ${
-                            IS_SINGLE_GAME ? 'w-full justify-between' : ''
-                          }`}
-                        >
-                          <span className="text-[#b4cabf] font-semibold pl-1">Bot</span>
-                          <div
-                            className={`inline-flex items-center gap-1 p-0.5 rounded-lg bg-[#081f19] border border-[#1f4d41] ${
-                              IS_SINGLE_GAME ? 'flex-1' : ''
-                            }`}
-                          >
-                            {(['easy', 'medium', 'hard'] as BotDifficulty[]).map((lvl) => (
-                              <button
-                                key={lvl}
-                                type="button"
-                                onClick={() => setSoloDifficulty(lvl)}
-                                className={`min-h-[32px] px-2.5 sm:px-3 rounded-md font-bold capitalize transition whitespace-nowrap cursor-pointer ${
-                                  IS_SINGLE_GAME ? 'flex-1' : ''
-                                } ${
-                                  soloDifficulty === lvl
-                                    ? 'bg-[#34c77b] text-[#071f1a]'
-                                    : 'text-[#b4cabf] hover:text-[#f4f1e8]'
-                                }`}
-                              >
-                                {lvl}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      )}
+                      </div>
                     </div>
-                  );
+                  ) : null;
 
                   return (
                     <>
-                      {!IS_SINGLE_GAME && (
+                      {!IS_SINGLE_GAME && controlsContent && (
                         <div className="flex justify-center w-full">{controlsContent}</div>
                       )}
 
@@ -2062,29 +2131,16 @@ export default function App() {
 
                               <div className="w-full mt-auto flex flex-col gap-2">
                                 {inFree4Talk && isRoomOwner ? (
-                                  ownerTab === 'friends' ? (
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleCreateFriendsRoom(id);
-                                      }}
-                                      className="w-full min-h-[44px] px-4 rounded-xl bg-[#e8b838] text-[#161512] font-bold text-sm hover:brightness-105 transition whitespace-nowrap cursor-pointer"
-                                    >
-                                      + Create Room
-                                    </button>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleStartSolo(id);
-                                      }}
-                                      className="w-full min-h-[44px] px-4 rounded-xl bg-[#e8b838] text-[#161512] font-bold text-sm hover:brightness-105 transition whitespace-nowrap cursor-pointer"
-                                    >
-                                      Play vs Bot
-                                    </button>
-                                  )
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleCreateFriendsRoom(id);
+                                    }}
+                                    className="w-full min-h-[44px] px-4 rounded-xl bg-[#e8b838] text-[#161512] font-bold text-sm hover:brightness-105 transition whitespace-nowrap cursor-pointer"
+                                  >
+                                    + Create Match
+                                  </button>
                                 ) : (
                                   <div className="flex gap-2">
                                     <button
@@ -2132,9 +2188,11 @@ export default function App() {
           isOwner={isHost}
           onSelectGame={handleSelectGame}
           onUpdateSettings={handleUpdateSettings}
+          onSetPlayerCount={handleSetCarromPlayerCount}
           onSit={handleSit}
           onStand={handleStand}
           onAddBot={handleAddBot}
+          onFillBots={handleFillBots}
           onRemoveBot={handleRemoveBot}
           onKick={handleKick}
           onStart={handleStartMatch}
@@ -2200,6 +2258,7 @@ export default function App() {
                 state={carromState}
                 canInteract={canInteractBoard}
                 mySlot={mySlot}
+                mySeat={mySeatIdx}
                 flipForP2={lobby.settings.carromFlipView && playMode === 'friends'}
                 boardThemeId={themePrefs.carromBoard}
                 coinThemeId={themePrefs.carromCoins}
