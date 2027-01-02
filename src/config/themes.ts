@@ -523,26 +523,30 @@ export const GUTI_PIECE_THEMES: GutiPieceTheme[] = [
 export const DEFAULT_THEME_PREFS: ThemePreferences = {
   carromBoard: 'classic',
   carromCoins: 'classic',
-  carromStriker: 'classic',
+  carromStriker: 'power',
   gutiBoard: 'classic',
   gutiPieces: 'classic',
 };
 
 const STORAGE_KEY = 'dbg_theme_prefs_v1';
+const POWER_STRIKER_MIGRATED_KEY = 'dbg_power_striker_default_v1';
 
 export function loadThemePrefs(): ThemePreferences {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return DEFAULT_THEME_PREFS;
     const parsed = JSON.parse(raw) as Partial<ThemePreferences>;
-    return {
+    const migrated = localStorage.getItem(POWER_STRIKER_MIGRATED_KEY) === '1';
+    const nextPrefs: ThemePreferences = {
       carromBoard: CARROM_BOARD_THEMES.some((t) => t.id === parsed.carromBoard)
         ? parsed.carromBoard!
         : DEFAULT_THEME_PREFS.carromBoard,
       carromCoins: CARROM_COIN_THEMES.some((t) => t.id === parsed.carromCoins)
         ? parsed.carromCoins!
         : DEFAULT_THEME_PREFS.carromCoins,
-      carromStriker: CARROM_STRIKERS.some((t) => t.id === parsed.carromStriker)
+      carromStriker: !migrated
+        ? 'power'
+        : CARROM_STRIKERS.some((t) => t.id === parsed.carromStriker)
         ? parsed.carromStriker!
         : DEFAULT_THEME_PREFS.carromStriker,
       gutiBoard: GUTI_BOARD_THEMES.some((t) => t.id === parsed.gutiBoard)
@@ -552,6 +556,11 @@ export function loadThemePrefs(): ThemePreferences {
         ? parsed.gutiPieces!
         : DEFAULT_THEME_PREFS.gutiPieces,
     };
+    if (!migrated) {
+      localStorage.setItem(POWER_STRIKER_MIGRATED_KEY, '1');
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(nextPrefs));
+    }
+    return nextPrefs;
   } catch {
     return DEFAULT_THEME_PREFS;
   }
@@ -574,7 +583,11 @@ export function getCarromCoinTheme(id: CarromCoinThemeId): CarromCoinTheme {
 }
 
 export function getCarromStriker(id: CarromStrikerId): CarromStrikerProfile {
-  return CARROM_STRIKERS.find((s) => s.id === id) ?? CARROM_STRIKERS[0];
+  return (
+    CARROM_STRIKERS.find((s) => s.id === id) ??
+    CARROM_STRIKERS.find((s) => s.id === 'power') ??
+    CARROM_STRIKERS[0]
+  );
 }
 
 export function getGutiBoardTheme(id: GutiBoardThemeId): GutiBoardTheme {

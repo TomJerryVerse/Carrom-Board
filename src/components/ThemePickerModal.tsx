@@ -325,7 +325,7 @@ export const ThemePickerModal: React.FC<ThemePickerModalProps> = ({
                 </h3>
                 <div className="grid grid-cols-2 gap-2">
                   {CARROM_STRIKERS.map((s) => {
-                    const active = (prefs.carromStriker ?? 'classic') === s.id;
+                    const active = (prefs.carromStriker ?? 'power') === s.id;
                     const isPower = s.id === 'power';
                     return (
                       <button

@@ -1,14 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Zap } from 'lucide-react';
 import {
-  teamOfSeat,
   type CarromCoin,
   type CarromState,
   type PlayerSlot,
   type SeatIndex,
   type SeatInfo,
 } from '../../types/game';
-import { F4TAvatar, F4TName } from '../../components/F4TIdentity';
 import {
   BASELINE_MAX_X,
   BASELINE_MIN_X,
@@ -35,7 +32,6 @@ import {
 import { sound } from '../../utils/sound';
 import { haptic } from '../../utils/haptics';
 import {
-  CARROM_STRIKERS,
   getCarromBoardTheme,
   getCarromCoinTheme,
   getCarromStriker,
@@ -103,7 +99,7 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
   turnSecondsLeft = null,
   turnTimerTotal = 30,
   aimGuideEnabled = true,
-  strikerId = 'classic',
+  strikerId = 'power',
   onStrikerChange,
   flipForP2,
   boardThemeId = 'classic',
@@ -1363,295 +1359,11 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
   const powerColor =
     powerPct > 78 ? 'bg-[#ef4444]' : powerPct > 45 ? 'bg-[#e8b838]' : 'bg-[#34c77b]';
 
-  const getFallbackName = (slot: SeatIndex, seat?: SeatInfo): string => {
-    if (seat?.kind === 'bot') return 'Bot';
-    if (seat?.kind === 'empty') return 'Open';
-    if (seat?.userId && meId && seat.userId === meId) return 'You';
-    if (seat?.userId === 'local-p1') return 'Player 1';
-    if (seat?.userId === 'local-p2') return 'Player 2';
-    return `Player ${slot + 1}`;
-  };
-
-  type SidePlacement = 'north' | 'south' | 'west' | 'east';
-  const borderPlayers: Array<{ side: SidePlacement; slot: SeatIndex; seat?: SeatInfo }> =
-    state.practiceMode
-      ? [{ side: 'south', slot: 0, seat: seats[0] }]
-      : playerCount === 4
-      ? [
-          { side: 'south', slot: 0, seat: seats[0] },
-          { side: 'east', slot: 1, seat: seats[1] },
-          { side: 'north', slot: 2, seat: seats[2] },
-          { side: 'west', slot: 3, seat: seats[3] },
-        ]
-      : isFlipped
-      ? [
-          { side: 'north', slot: 0, seat: seats[0] },
-          { side: 'south', slot: 1, seat: seats[1] },
-        ]
-      : [
-          { side: 'south', slot: 0, seat: seats[0] },
-          { side: 'north', slot: 1, seat: seats[1] },
-        ];
-
-  const renderBorderBadge = (
-    side: SidePlacement,
-    slot: SeatIndex,
-    seat?: SeatInfo
-  ) => {
-    const team: PlayerSlot = playerCount === 4 ? teamOfSeat(slot) : slot === 0 ? 0 : 1;
-    const isWhite = team === 0;
-    const isTurn = !state.practiceMode && state.winner === null && activeSeat === slot;
-    const isSideVertical = side === 'west' || side === 'east';
-    const isBot = seat?.kind === 'bot';
-    const colorLabel = isWhite ? 'White' : 'Black';
-    const pocketed = isWhite ? state.pocketedWhite : state.pocketedBlack;
-    const teamDue = state.dueCount?.[team] ?? 0;
-    const queenPendingMine =
-      (team === 0 && state.queenStatus === 'pending_0') ||
-      (team === 1 && state.queenStatus === 'pending_1');
-    const queenCoveredMine =
-      (team === 0 && state.queenStatus === 'covered_0') ||
-      (team === 1 && state.queenStatus === 'covered_1');
-    const fallbackLabel = getFallbackName(slot, seat);
-    const usesLiveIframeName = inFree4Talk && !!seat?.userId && !isBot;
-
-    const posClass =
-      side === 'north'
-        ? 'top-0 left-1/2 -translate-x-1/2 -translate-y-[44%]'
-        : side === 'south'
-        ? 'bottom-0 left-1/2 -translate-x-1/2 translate-y-[44%]'
-        : side === 'west'
-        ? 'left-0 top-1/2 -translate-y-1/2 -translate-x-[68%] sm:-translate-x-[64%]'
-        : 'right-0 top-1/2 -translate-y-1/2 translate-x-[68%] sm:translate-x-[64%]';
-
-    const surfaceClass = isTurn
-      ? 'bg-gradient-to-b from-[#174a3c]/98 to-[#0d2e25]/98 border-[#e8b838] shadow-[0_0_0_1px_rgba(232,184,56,0.28),0_0_20px_rgba(232,184,56,0.34),0_6px_16px_rgba(0,0,0,0.52)]'
-      : 'bg-gradient-to-b from-[#0e3228]/96 to-[#08201a]/96 border-[#2c6655]/85 shadow-[0_6px_14px_rgba(0,0,0,0.48)]';
-
-    const coinDiscClass = isWhite
-      ? 'bg-[radial-gradient(circle_at_30%_30%,#ffffff,#ebe7dc_62%,#b7b0a0)] border border-[#6c6455] shadow-[0_1px_3px_rgba(0,0,0,0.4)]'
-      : 'bg-[radial-gradient(circle_at_30%_30%,#737b88,#24262b_58%,#08090b)] border border-[#9ca3af] shadow-[0_1px_3px_rgba(0,0,0,0.5)]';
-
-    const isUrgent = isTurn && turnSecondsLeft !== null && turnSecondsLeft <= 5;
-    const isWarning = isTurn && turnSecondsLeft !== null && turnSecondsLeft <= 10 && !isUrgent;
-    const timerRatio =
-      isTurn && turnSecondsLeft !== null
-        ? Math.max(0, Math.min(1, turnSecondsLeft / Math.max(1, turnTimerTotal)))
-        : 1;
-    const ringRadius = 17;
-    const ringCirc = 2 * Math.PI * ringRadius;
-    const ringStroke = isUrgent ? '#ef4444' : isWarning ? '#f59e0b' : '#34c77b';
-
-    const renderAvatarWithTimer = (sizeClass: string) => (
-      <div className="relative shrink-0 flex items-center justify-center">
-        {isTurn && turnSecondsLeft !== null && (
-          <svg
-            viewBox="0 0 40 40"
-            aria-hidden="true"
-            className={`absolute -inset-[4px] w-[calc(100%+8px)] h-[calc(100%+8px)] -rotate-90 pointer-events-none ${
-              isUrgent ? 'animate-pulse' : ''
-            }`}
-          >
-            <circle
-              cx="20"
-              cy="20"
-              r={ringRadius}
-              fill="none"
-              stroke="rgba(255,255,255,0.14)"
-              strokeWidth="2.8"
-            />
-            <circle
-              cx="20"
-              cy="20"
-              r={ringRadius}
-              fill="none"
-              stroke={ringStroke}
-              strokeWidth="2.8"
-              strokeLinecap="round"
-              strokeDasharray={ringCirc}
-              strokeDashoffset={ringCirc * (1 - timerRatio)}
-              className="transition-[stroke-dashoffset,stroke] duration-900 linear"
-            />
-          </svg>
-        )}
-        <F4TAvatar
-          userId={seat?.userId}
-          isBot={isBot}
-          inFree4Talk={inFree4Talk}
-          sizeClass={sizeClass}
-          ringClass={
-            isTurn && turnSecondsLeft !== null
-              ? 'border border-[#0b2720]'
-              : isTurn
-              ? 'ring-2 ring-[#e8b838]'
-              : 'border border-[#367563]'
-          }
-        />
-        {isTurn && turnSecondsLeft === null && (
-          <span
-            aria-hidden="true"
-            className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#e8b838] border border-[#0b2720] shadow-[0_0_8px_#e8b838]"
-          />
-        )}
-      </div>
-    );
-
-    if (isSideVertical) {
-      return (
-        <div
-          key={side}
-          className={`pointer-events-none select-none z-20 absolute ${posClass} flex flex-col items-center gap-1 w-[70px] sm:w-[88px] px-1.5 py-2 rounded-2xl border backdrop-blur-sm transition-all duration-200 ${surfaceClass}`}
-        >
-          {renderAvatarWithTimer('w-7 h-7 sm:w-8 sm:h-8')}
-          <F4TName
-            userId={seat?.userId}
-            fallbackLabel={fallbackLabel}
-            isBot={isBot}
-            inFree4Talk={inFree4Talk}
-            widthClass={usesLiveIframeName ? 'w-[58px] sm:w-[74px]' : 'max-w-[62px] sm:max-w-[78px]'}
-            fontSize="10px"
-            fontWeight="700"
-            lineHeight="13px"
-            color={isTurn ? '#FFF3C4' : '#F4F1E8'}
-            textAlign="center"
-          />
-          <div className="flex items-center justify-center gap-1 text-[9px] font-bold leading-none">
-            <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${coinDiscClass}`} aria-hidden="true" />
-            <span className={isWhite ? 'text-[#f4e4bd]' : 'text-[#c9d1d9]'}>{colorLabel}</span>
-          </div>
-          {!state.practiceMode && (
-            <div className="flex flex-wrap items-center justify-center gap-1">
-              <span className="font-f4t text-[9px] font-bold text-[#9fc0b2] tabular-nums leading-none">
-                {pocketed}/9
-              </span>
-              {isTurn && turnSecondsLeft !== null && (
-                <span
-                  className={`font-f4t text-[8px] font-extrabold tabular-nums px-1 rounded leading-[13px] border ${
-                    isUrgent
-                      ? 'bg-[#5c1f1c] border-[#ef4444] text-[#fecaca]'
-                      : isWarning
-                      ? 'bg-[#3d280b] border-[#f59e0b] text-[#fde68a]'
-                      : 'bg-[#0e3828] border-[#34c77b] text-[#bbf7d0]'
-                  }`}
-                >
-                  {turnSecondsLeft}s
-                </span>
-              )}
-              {(queenPendingMine || queenCoveredMine) && (
-                <span
-                  className={`inline-flex items-center gap-0.5 px-1 rounded text-[8px] font-extrabold leading-[13px] border ${
-                    queenPendingMine
-                      ? 'bg-[#3d1f14] border-[#e8b838] text-[#fde047]'
-                      : 'bg-[#17402f] border-[#34c77b] text-[#bbf7d0]'
-                  }`}
-                >
-                  Q
-                </span>
-              )}
-              {teamDue > 0 && (
-                <span className="px-1 rounded text-[8px] font-extrabold leading-[13px] bg-[#5c1f1c] border border-[#dc2626] text-[#fecaca] tabular-nums">
-                  D:{teamDue}
-                </span>
-              )}
-            </div>
-          )}
-        </div>
-      );
-    }
-
-    return (
-      <div
-        key={side}
-        className={`pointer-events-none select-none z-20 absolute ${posClass} flex items-center gap-2 max-w-[90%] pl-1.5 pr-3 py-1 rounded-full border backdrop-blur-sm transition-all duration-200 ${surfaceClass}`}
-      >
-        {renderAvatarWithTimer('w-7 h-7 sm:w-[30px] sm:h-[30px]')}
-
-        <F4TName
-          userId={seat?.userId}
-          fallbackLabel={fallbackLabel}
-          isBot={isBot}
-          inFree4Talk={inFree4Talk}
-          widthClass={usesLiveIframeName ? 'w-[68px] sm:w-[86px]' : 'max-w-[96px]'}
-          fontSize="12px"
-          fontWeight="700"
-          lineHeight="15px"
-          color={isTurn ? '#FFF3C4' : '#F4F1E8'}
-          textAlign="left"
-        />
-
-        <span aria-hidden="true" className="w-px h-4 bg-[#2e6a58]/80 shrink-0" />
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          <span className={`w-3 h-3 rounded-full shrink-0 ${coinDiscClass}`} aria-hidden="true" />
-          <span
-            className={`font-f4t text-[11px] font-bold leading-none whitespace-nowrap ${
-              isWhite ? 'text-[#f6ead0]' : 'text-[#d1d5db]'
-            }`}
-          >
-            {colorLabel}
-          </span>
-          <span className="font-f4t text-[11px] font-bold text-[#9fc0b2] tabular-nums leading-none whitespace-nowrap">
-            {pocketed}/9
-          </span>
-          {isTurn && turnSecondsLeft !== null && (
-            <span
-              className={`font-f4t inline-flex items-center h-4 px-1.5 rounded-full text-[9px] font-extrabold leading-none border tabular-nums whitespace-nowrap ${
-                isUrgent
-                  ? 'bg-[#5c1f1c] border-[#ef4444] text-[#fecaca] animate-pulse'
-                  : isWarning
-                  ? 'bg-[#3d280b] border-[#f59e0b] text-[#fde68a]'
-                  : 'bg-[#0e3828] border-[#34c77b] text-[#bbf7d0]'
-              }`}
-            >
-              {turnSecondsLeft}s
-            </span>
-          )}
-          {(queenPendingMine || queenCoveredMine) && (
-            <span
-              title={queenPendingMine ? 'Cover the Red Queen!' : 'Red Queen covered'}
-              className={`inline-flex items-center gap-0.5 h-4 px-1.5 rounded-full text-[9px] font-extrabold leading-none border whitespace-nowrap ${
-                queenPendingMine
-                  ? 'bg-[#3d1f14] border-[#e8b838] text-[#fde047]'
-                  : 'bg-[#17402f] border-[#34c77b] text-[#bbf7d0]'
-              }`}
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-[#e11d48]" aria-hidden="true" />
-              Q
-            </span>
-          )}
-          {teamDue > 0 && (
-            <span
-              title="Unpaid foul Due coin(s)"
-              className="inline-flex items-center h-4 px-1.5 rounded-full text-[9px] font-extrabold leading-none bg-[#5c1f1c] border border-[#dc2626] text-[#fecaca] tabular-nums whitespace-nowrap"
-            >
-              Due {teamDue}
-            </span>
-          )}
-        </div>
-      </div>
-    );
-  };
-
-  const queenLabel =
-    state.queenStatus === 'on_board'
-      ? 'Queen'
-      : state.queenStatus === 'pending_0'
-      ? 'Cover (White)'
-      : state.queenStatus === 'pending_1'
-      ? 'Cover (Black)'
-      : state.queenStatus === 'covered_0'
-      ? 'Q · White'
-      : 'Q · Black';
-
   return (
     <div className="flex flex-col items-center justify-center w-full h-full min-h-0 gap-1 sm:gap-1.5">
       {/* Padded board stage with soft velvet arena spotlight */}
-      <div
-        className={`flex-1 min-h-0 w-full flex items-center justify-center pt-5 pb-5 sm:pt-6 sm:pb-6 ${
-          playerCount === 4 ? 'px-[52px] sm:px-[72px]' : 'px-2'
-        }`}
-      >
-        <div className="relative h-full max-h-[438px] sm:max-h-[456px] w-auto max-w-full aspect-square compact-board-wrap">
+      <div className="flex-1 min-h-0 w-full flex items-center justify-center p-1 sm:p-2">
+        <div className="relative h-full max-h-[480px] sm:max-h-[500px] w-auto max-w-full aspect-square compact-board-wrap">
           {/* Subtle radial arena glow behind wood frame */}
           <div
             aria-hidden="true"
@@ -1671,14 +1383,11 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
               aria-label="Carrom board canvas"
             />
           </div>
-
-          {/* Player avatars, names, coin colors & live progress seated directly on the 4 borders */}
-          {borderPlayers.map(({ side, slot, seat }) => renderBorderBadge(side, slot, seat))}
         </div>
       </div>
 
-      {/* Unified Pro Shot Console: slider + power meter + compact match status */}
-      <div className="w-full max-w-[460px] px-3 py-2 rounded-2xl bg-[#0b2720]/90 border border-[#1f5042] shadow-[0_10px_28px_rgba(0,0,0,0.34)] flex flex-col gap-1.5">
+      {/* Clean Shot Console: slider + power meter */}
+      <div className="w-full max-w-[460px] px-3 py-2 rounded-2xl bg-[#0b2720]/90 border border-[#1f5042] shadow-[0_10px_28px_rgba(0,0,0,0.34)]">
         <div className="flex items-center gap-2.5">
           <input
             type="range"
@@ -1702,103 +1411,6 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
               {aimingCancelZone && dragRef.current.active ? 'Off' : powerPct > 0 ? `${powerPct}%` : '--'}
             </span>
           </div>
-        </div>
-
-        <div className="flex items-center justify-between gap-2 min-h-[20px]">
-          {onStrikerChange ? (
-            <div
-              className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[#071915] border border-[#225244] shrink-0"
-              role="group"
-              aria-label="Choose striker"
-            >
-              {CARROM_STRIKERS.map((s) => {
-                const active = strikerId === s.id;
-                const isPower = s.id === 'power';
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => {
-                      sound.playSelect();
-                      onStrikerChange(s.id);
-                    }}
-                    title={s.description}
-                    className={`font-f4t h-5 px-2 rounded-md text-[9px] font-extrabold tracking-wide transition inline-flex items-center gap-1 whitespace-nowrap cursor-pointer ${
-                      active
-                        ? isPower
-                          ? 'bg-[#e8b838] text-[#161512]'
-                          : 'bg-[#1a5243] text-[#f4f1e8] ring-1 ring-[#3c836e]'
-                        : 'text-[#8cb2a4] hover:text-[#f4f1e8]'
-                    }`}
-                  >
-                    {isPower && <Zap className="w-2.5 h-2.5 fill-current" />}
-                    {s.shortLabel}
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <p className="font-f4t text-[10px] sm:text-[11px] text-[#9ec0b3] truncate compact-hide-landscape">
-              {dragRef.current.active
-                ? aimingCancelZone
-                  ? 'Release to cancel shot'
-                  : 'Release to flick striker'
-                : canAimNow
-                ? aimGuideEnabled
-                  ? 'Slide to place · Drag board to aim'
-                  : 'Aim guide off · Drag board to flick'
-                : isAnimating || state.phase === 'moving'
-                ? 'Shot in progress...'
-                : 'Waiting for opponent'}
-            </p>
-          )}
-
-          {!aimGuideEnabled && (
-            <span className="font-f4t text-[9px] font-bold text-[#fca5a5] bg-[#441b19] border border-[#7c302c] rounded-md px-1.5 py-0.5 leading-none whitespace-nowrap">
-              No Aim
-            </span>
-          )}
-
-          {!state.practiceMode && (
-            <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-              {matchMode === 'match25' && (
-                <span
-                  className="font-f4t text-[10px] font-bold text-[#e8b838] bg-[#071c17] border border-[#245648] rounded-md px-1.5 py-0.5 leading-none tabular-nums whitespace-nowrap"
-                  title={`Board ${boardNumber} of 8 · Match to 25 pts`}
-                >
-                  {matchScores[0]}–{matchScores[1]} <span className="text-[#8cb2a4] font-semibold">B{boardNumber}</span>
-                </span>
-              )}
-              {state.isBreakShot && (
-                <span className="font-f4t text-[9px] font-extrabold uppercase tracking-wider text-[#fde047] bg-[#362b0c] border border-[#a88635] rounded-md px-1.5 py-0.5 leading-none whitespace-nowrap">
-                  Break
-                </span>
-              )}
-              <span
-                className={`inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded-md border leading-none whitespace-nowrap ${
-                  state.queenStatus.startsWith('pending')
-                    ? 'bg-[#3d1f14] border-[#e8b838] text-[#fde047]'
-                    : state.queenStatus.startsWith('covered')
-                    ? 'bg-[#173b2d] border-[#34c77b] text-[#bbf7d0]'
-                    : 'bg-[#071c17] border-[#245648] text-[#d6e4dc]'
-                }`}
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-[#e11d48] shrink-0" aria-hidden="true" />
-                {queenLabel}
-              </span>
-              {turnSecondsLeft !== null && (
-                <span
-                  className={`font-f4t text-[10px] font-bold tabular-nums px-1.5 py-0.5 rounded-md border leading-none ${
-                    turnSecondsLeft <= 8
-                      ? 'bg-[#461817] border-[#dc2626] text-[#fecaca]'
-                      : 'bg-[#071c17] border-[#245648] text-[#e8b838]'
-                  }`}
-                >
-                  {turnSecondsLeft}s
-                </span>
-              )}
-            </div>
-          )}
         </div>
       </div>
     </div>
