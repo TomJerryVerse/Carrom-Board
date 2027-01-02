@@ -58,10 +58,10 @@ export const CARROM_STRIKERS: CarromStrikerProfile[] = [
     label: 'Power Pro',
     shortLabel: 'Power+',
     powerMultiplier: 1.32,
-    aimDeflectionLen: 124,
+    aimDeflectionLen: 72,
     showWallBounce: true,
-    wallBounceLen: 165,
-    description: '+32% power · Extended aim & rebound',
+    wallBounceLen: 75,
+    description: '+32% power · Compact aim & rebound',
   },
 ];
 
