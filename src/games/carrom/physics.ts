@@ -12,10 +12,10 @@ export const POCKET_R = 26;
 export const COIN_MASS = 1.0;
 export const STRIKER_MASS = 2.4;
 
-export const BASELINE_MIN_X = INNER_MIN + 106;
-export const BASELINE_MAX_X = INNER_MAX - 106;
-export const BASELINE_Y_P0 = INNER_MAX - 92; // Bottom (White / Seat 1)
-export const BASELINE_Y_P1 = INNER_MIN + 92; // Top (Black / Seat 2)
+export const BASELINE_MIN_X = INNER_MIN + 132;
+export const BASELINE_MAX_X = INNER_MAX - 132;
+export const BASELINE_Y_P0 = INNER_MAX - 78; // Bottom (White / Seat 1)
+export const BASELINE_Y_P1 = INNER_MIN + 78; // Top (Black / Seat 2)
 
 export const MAX_SHOT_SPEED = 1480;
 export const MIN_SHOT_SPEED = 140;

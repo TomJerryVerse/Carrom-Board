@@ -189,150 +189,267 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
       ctx.rotate(Math.PI);
     }
 
-    // 1. Outer frame
+    const isClassicBoard = boardTheme.id === 'classic';
+    const isClassicCoins = coinTheme.id === 'classic';
+
+    // 1. Rounded honey-wood outer frame with metallic bevel
+    const outerR = 54;
     const frameGrad = ctx.createLinearGradient(0, 0, BOARD_SIZE, BOARD_SIZE);
     frameGrad.addColorStop(0, boardTheme.frame[0]);
     frameGrad.addColorStop(0.5, boardTheme.frame[1]);
     frameGrad.addColorStop(1, boardTheme.frame[2]);
     ctx.fillStyle = frameGrad;
     ctx.beginPath();
-    ctx.roundRect(0, 0, BOARD_SIZE, BOARD_SIZE, 26);
+    ctx.roundRect(0, 0, BOARD_SIZE, BOARD_SIZE, outerR);
     ctx.fill();
 
-    // Inner bevel hairline
-    ctx.strokeStyle = boardTheme.bevel;
-    ctx.lineWidth = 2;
+    // Inner recessed wood lip bevel
+    const lipGrad = ctx.createLinearGradient(0, 0, 0, BOARD_SIZE);
+    lipGrad.addColorStop(0, 'rgba(255, 226, 160, 0.42)');
+    lipGrad.addColorStop(0.5, 'rgba(130, 74, 24, 0.25)');
+    lipGrad.addColorStop(1, 'rgba(255, 212, 128, 0.35)');
+    ctx.strokeStyle = lipGrad;
+    ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.roundRect(FRAME - 2, FRAME - 2, INNER_MAX - INNER_MIN + 4, INNER_MAX - INNER_MIN + 4, 12);
+    ctx.roundRect(8, 8, BOARD_SIZE - 16, BOARD_SIZE - 16, outerR - 8);
     ctx.stroke();
 
-    // 2. Smooth playing surface
-    const surfaceGrad = ctx.createRadialGradient(CENTER, CENTER, 40, CENTER, CENTER, 430);
+    // 2. Smooth maple playing surface extending slightly into rounded pocket corners
+    const surfPad = INNER_MIN - 14;
+    const surfSize = BOARD_SIZE - surfPad * 2;
+    const surfR = 38;
+    const surfaceGrad = ctx.createRadialGradient(CENTER, CENTER - 30, 40, CENTER, CENTER, 460);
     surfaceGrad.addColorStop(0, boardTheme.surface[0]);
-    surfaceGrad.addColorStop(0.65, boardTheme.surface[1]);
+    surfaceGrad.addColorStop(0.62, boardTheme.surface[1]);
     surfaceGrad.addColorStop(1, boardTheme.surface[2]);
     ctx.fillStyle = surfaceGrad;
     ctx.beginPath();
-    ctx.roundRect(INNER_MIN, INNER_MIN, INNER_MAX - INNER_MIN, INNER_MAX - INNER_MIN, 10);
+    ctx.roundRect(surfPad, surfPad, surfSize, surfSize, surfR);
     ctx.fill();
 
-    // Subtle surface grain
+    // Soft maple wood-plank streaks + realistic inner rim ambient shadow
     ctx.save();
     ctx.beginPath();
-    ctx.roundRect(INNER_MIN, INNER_MIN, INNER_MAX - INNER_MIN, INNER_MAX - INNER_MIN, 10);
+    ctx.roundRect(surfPad, surfPad, surfSize, surfSize, surfR);
     ctx.clip();
+
+    // Subtle soft plank bands
+    const plankBands = [
+      { y: surfPad, h: 120, a: 0.03 },
+      { y: surfPad + 165, h: 95, a: 0.04 },
+      { y: surfPad + 315, h: 130, a: 0.028 },
+      { y: surfPad + 495, h: 110, a: 0.038 },
+    ];
+    for (const band of plankBands) {
+      ctx.fillStyle = `rgba(148, 92, 34, ${band.a})`;
+      ctx.fillRect(surfPad, band.y, surfSize, band.h);
+    }
+
     ctx.strokeStyle = boardTheme.grain;
-    ctx.lineWidth = 2;
-    for (let y = INNER_MIN + 8; y < INNER_MAX; y += 16) {
+    ctx.lineWidth = 1.6;
+    for (let y = surfPad + 6; y < BOARD_SIZE - surfPad; y += 11) {
+      const wave = ((y * 13) % 7) - 3;
       ctx.beginPath();
-      ctx.moveTo(INNER_MIN, y);
+      ctx.moveTo(surfPad, y);
       ctx.bezierCurveTo(
-        CENTER - 80,
-        y + (y % 32 === 0 ? 1 : -1) * 4,
-        CENTER + 80,
-        y - (y % 32 === 0 ? 1 : -1) * 4,
-        INNER_MAX,
-        y
+        CENTER - 130,
+        y + wave * 1.4,
+        CENTER + 130,
+        y - wave * 1.4,
+        BOARD_SIZE - surfPad,
+        y + (wave > 0 ? 1.5 : -1.5)
       );
       ctx.stroke();
     }
+
+    // Subtle vertical light sheen down center
+    const sheen = ctx.createLinearGradient(surfPad, 0, BOARD_SIZE - surfPad, 0);
+    sheen.addColorStop(0, 'rgba(255, 245, 220, 0)');
+    sheen.addColorStop(0.5, 'rgba(255, 248, 230, 0.14)');
+    sheen.addColorStop(1, 'rgba(255, 245, 220, 0)');
+    ctx.fillStyle = sheen;
+    ctx.fillRect(surfPad, surfPad, surfSize, surfSize);
+
+    // 3D inner wall drop shadow on all 4 edges
+    const shadowDepth = 26;
+    const topSh = ctx.createLinearGradient(0, surfPad, 0, surfPad + shadowDepth);
+    topSh.addColorStop(0, 'rgba(72, 36, 10, 0.42)');
+    topSh.addColorStop(1, 'rgba(72, 36, 10, 0)');
+    ctx.fillStyle = topSh;
+    ctx.fillRect(surfPad, surfPad, surfSize, shadowDepth);
+
+    const botSh = ctx.createLinearGradient(0, BOARD_SIZE - surfPad, 0, BOARD_SIZE - surfPad - shadowDepth);
+    botSh.addColorStop(0, 'rgba(72, 36, 10, 0.36)');
+    botSh.addColorStop(1, 'rgba(72, 36, 10, 0)');
+    ctx.fillStyle = botSh;
+    ctx.fillRect(surfPad, BOARD_SIZE - surfPad - shadowDepth, surfSize, shadowDepth);
+
+    const leftSh = ctx.createLinearGradient(surfPad, 0, surfPad + shadowDepth, 0);
+    leftSh.addColorStop(0, 'rgba(72, 36, 10, 0.36)');
+    leftSh.addColorStop(1, 'rgba(72, 36, 10, 0)');
+    ctx.fillStyle = leftSh;
+    ctx.fillRect(surfPad, surfPad, shadowDepth, surfSize);
+
+    const rightSh = ctx.createLinearGradient(BOARD_SIZE - surfPad, 0, BOARD_SIZE - surfPad - shadowDepth, 0);
+    rightSh.addColorStop(0, 'rgba(72, 36, 10, 0.38)');
+    rightSh.addColorStop(1, 'rgba(72, 36, 10, 0)');
+    ctx.fillStyle = rightSh;
+    ctx.fillRect(BOARD_SIZE - surfPad - shadowDepth, surfPad, shadowDepth, surfSize);
+
     ctx.restore();
 
-    // 3. Corner pockets with recessed net depth
+    // Inner pocket frame crisp border
+    ctx.strokeStyle = 'rgba(84, 42, 12, 0.55)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.roundRect(surfPad, surfPad, surfSize, surfSize, surfR);
+    ctx.stroke();
+
+    // Glossy gold/brass corner bumpers wrapping all 4 outer corners
+    const drawCornerCap = (angleRad: number) => {
+      ctx.save();
+      ctx.translate(CENTER, CENTER);
+      ctx.rotate(angleRad);
+      ctx.translate(-CENTER, -CENTER);
+
+      const capGrad = ctx.createLinearGradient(0, 0, 110, 110);
+      capGrad.addColorStop(0, '#ffe57a');
+      capGrad.addColorStop(0.42, '#eab308');
+      capGrad.addColorStop(0.8, '#b87412');
+      capGrad.addColorStop(1, '#7a4408');
+
+      ctx.strokeStyle = capGrad;
+      ctx.lineWidth = 11;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(6, 98);
+      ctx.lineTo(6, outerR);
+      ctx.arc(outerR, outerR, outerR - 6, Math.PI, Math.PI * 1.5);
+      ctx.lineTo(98, 6);
+      ctx.stroke();
+
+      // Specular metallic highlight streak along bumper
+      ctx.strokeStyle = 'rgba(255, 252, 224, 0.65)';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(4, 92);
+      ctx.lineTo(4, outerR);
+      ctx.arc(outerR, outerR, outerR - 4, Math.PI, Math.PI * 1.5);
+      ctx.lineTo(92, 4);
+      ctx.stroke();
+
+      ctx.restore();
+    };
+    drawCornerCap(0);
+    drawCornerCap(Math.PI / 2);
+    drawCornerCap(Math.PI);
+    drawCornerCap((Math.PI * 3) / 2);
+
+    // 3. Deep recessed circular corner pockets
     for (const p of POCKETS) {
-      const pGrad = ctx.createRadialGradient(p.x, p.y, 4, p.x, p.y, POCKET_R + 4);
-      pGrad.addColorStop(0, boardTheme.pocketInner);
-      pGrad.addColorStop(0.75, '#19130f');
+      const pGrad = ctx.createRadialGradient(p.x - 3, p.y - 3, 2, p.x, p.y, POCKET_R + 5);
+      pGrad.addColorStop(0, '#040201');
+      pGrad.addColorStop(0.82, boardTheme.pocketInner);
       pGrad.addColorStop(1, boardTheme.pocketRim);
       ctx.fillStyle = pGrad;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, POCKET_R, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, POCKET_R + 2.5, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.strokeStyle = 'rgba(255, 224, 178, 0.24)';
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = 'rgba(255, 224, 150, 0.28)';
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, POCKET_R + 1, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, POCKET_R + 3, 0, Math.PI * 2);
       ctx.stroke();
     }
 
-    // 4. Geometric Carrom center compass & star
+    // 4. Center circle (clean minimalist ring for classic, compass star for alt themes)
     ctx.save();
     ctx.translate(CENTER, CENTER);
 
-    ctx.strokeStyle = boardTheme.lineAccent;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(0, 0, 88, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.strokeStyle = boardTheme.lineMain;
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.arc(0, 0, 81, 0, Math.PI * 2);
-    ctx.stroke();
-
-    for (let i = 0; i < 8; i++) {
-      ctx.save();
-      ctx.rotate((i * Math.PI) / 4);
-      ctx.beginPath();
-      ctx.moveTo(0, -80);
-      ctx.lineTo(13, -24);
-      ctx.lineTo(0, 0);
-      ctx.closePath();
-      ctx.fillStyle = i % 2 === 0 ? boardTheme.starPrimary : boardTheme.starSecondary;
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(0, -80);
-      ctx.lineTo(-13, -24);
-      ctx.lineTo(0, 0);
-      ctx.closePath();
-      ctx.fillStyle = boardTheme.starHighlight;
-      ctx.fill();
-      ctx.restore();
-    }
-
-    ctx.fillStyle = boardTheme.centerFill;
-    ctx.strokeStyle = boardTheme.lineMain;
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.arc(0, 0, 17, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-
-    // 5. Diagonal corner arrows
-    const arrowCorners = [
-      { sx: INNER_MIN + 150, sy: INNER_MIN + 150, ex: INNER_MIN + 56, ey: INNER_MIN + 56 },
-      { sx: INNER_MAX - 150, sy: INNER_MIN + 150, ex: INNER_MAX - 56, ey: INNER_MIN + 56 },
-      { sx: INNER_MIN + 150, sy: INNER_MAX - 150, ex: INNER_MIN + 56, ey: INNER_MAX - 56 },
-      { sx: INNER_MAX - 150, sy: INNER_MAX - 150, ex: INNER_MAX - 56, ey: INNER_MAX - 56 },
-    ];
-    for (const a of arrowCorners) {
+    if (isClassicBoard) {
       ctx.strokeStyle = boardTheme.lineMain;
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.arc(0, 0, 128, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      ctx.strokeStyle = boardTheme.lineAccent;
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(a.sx, a.sy);
-      ctx.lineTo(a.ex, a.ey);
+      ctx.arc(0, 0, 88, 0, Math.PI * 2);
       ctx.stroke();
 
-      const ang = Math.atan2(a.ey - a.sy, a.ex - a.sx);
-      ctx.fillStyle = boardTheme.lineMain;
-      ctx.beginPath();
-      ctx.moveTo(a.ex, a.ey);
-      ctx.lineTo(a.ex - Math.cos(ang - 0.35) * 14, a.ey - Math.sin(ang - 0.35) * 14);
-      ctx.lineTo(a.ex - Math.cos(ang + 0.35) * 14, a.ey - Math.sin(ang + 0.35) * 14);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.strokeStyle = boardTheme.lineAccent;
+      ctx.strokeStyle = boardTheme.lineMain;
       ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.arc(a.sx, a.sy, 22, ang - Math.PI * 0.75, ang + Math.PI * 0.75);
+      ctx.arc(0, 0, 81, 0, Math.PI * 2);
+      ctx.stroke();
+
+      for (let i = 0; i < 8; i++) {
+        ctx.save();
+        ctx.rotate((i * Math.PI) / 4);
+        ctx.beginPath();
+        ctx.moveTo(0, -80);
+        ctx.lineTo(13, -24);
+        ctx.lineTo(0, 0);
+        ctx.closePath();
+        ctx.fillStyle = i % 2 === 0 ? boardTheme.starPrimary : boardTheme.starSecondary;
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(0, -80);
+        ctx.lineTo(-13, -24);
+        ctx.lineTo(0, 0);
+        ctx.closePath();
+        ctx.fillStyle = boardTheme.starHighlight;
+        ctx.fill();
+        ctx.restore();
+      }
+
+      ctx.fillStyle = boardTheme.centerFill;
+      ctx.strokeStyle = boardTheme.lineMain;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(0, 0, 17, 0, Math.PI * 2);
+      ctx.fill();
       ctx.stroke();
     }
+    ctx.restore();
 
-    // 6. Double baselines
+    // 5. Diagonal corner arrows (hidden on clean classic design)
+    if (!isClassicBoard) {
+      const arrowCorners = [
+        { sx: INNER_MIN + 150, sy: INNER_MIN + 150, ex: INNER_MIN + 56, ey: INNER_MIN + 56 },
+        { sx: INNER_MAX - 150, sy: INNER_MIN + 150, ex: INNER_MAX - 56, ey: INNER_MIN + 56 },
+        { sx: INNER_MIN + 150, sy: INNER_MAX - 150, ex: INNER_MIN + 56, ey: INNER_MAX - 56 },
+        { sx: INNER_MAX - 150, sy: INNER_MAX - 150, ex: INNER_MAX - 56, ey: INNER_MAX - 56 },
+      ];
+      for (const a of arrowCorners) {
+        ctx.strokeStyle = boardTheme.lineMain;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(a.sx, a.sy);
+        ctx.lineTo(a.ex, a.ey);
+        ctx.stroke();
+
+        const ang = Math.atan2(a.ey - a.sy, a.ex - a.sx);
+        ctx.fillStyle = boardTheme.lineMain;
+        ctx.beginPath();
+        ctx.moveTo(a.ex, a.ey);
+        ctx.lineTo(a.ex - Math.cos(ang - 0.35) * 14, a.ey - Math.sin(ang - 0.35) * 14);
+        ctx.lineTo(a.ex - Math.cos(ang + 0.35) * 14, a.ey - Math.sin(ang + 0.35) * 14);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = boardTheme.lineAccent;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(a.sx, a.sy, 22, ang - Math.PI * 0.75, ang + Math.PI * 0.75);
+        ctx.stroke();
+      }
+    }
+
+    // 6. Double baselines with rich caramel end-circles
     const drawBaseline = (
       x1: number,
       y1: number,
@@ -341,20 +458,21 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
       isHorizontal: boolean,
       isActive: boolean
     ) => {
-      const halfGap = 15;
+      const halfGap = 18;
       if (isActive) {
         ctx.fillStyle = boardTheme.baselineActiveGlow;
         ctx.beginPath();
         if (isHorizontal) {
-          ctx.roundRect(x1 - 16, y1 - halfGap - 4, x2 - x1 + 32, halfGap * 2 + 8, 18);
+          ctx.roundRect(x1 - halfGap - 6, y1 - halfGap - 6, x2 - x1 + halfGap * 2 + 12, halfGap * 2 + 12, 24);
         } else {
-          ctx.roundRect(x1 - halfGap - 4, y1 - 16, halfGap * 2 + 8, y2 - y1 + 32, 18);
+          ctx.roundRect(x1 - halfGap - 6, y1 - halfGap - 6, halfGap * 2 + 12, y2 - y1 + halfGap * 2 + 12, 24);
         }
         ctx.fill();
       }
 
+      // Track double outline
       ctx.strokeStyle = isActive ? boardTheme.baselineActive : boardTheme.lineMain;
-      ctx.lineWidth = isActive ? 2.6 : 1.9;
+      ctx.lineWidth = isActive ? 3.2 : 2.6;
       ctx.beginPath();
       if (isHorizontal) {
         ctx.moveTo(x1, y1 - halfGap);
@@ -369,22 +487,36 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
       }
       ctx.stroke();
 
+      // End circles with double brown ring + warm honey-caramel fill
       for (const [ex, ey] of [
         [x1, y1],
         [x2, y2],
       ]) {
-        ctx.fillStyle = boardTheme.centerFill;
-        ctx.strokeStyle = boardTheme.lineMain;
-        ctx.lineWidth = 2;
+        // Outer cream/wood ring backdrop
+        ctx.fillStyle = boardTheme.surface[0];
+        ctx.strokeStyle = isActive ? boardTheme.baselineActive : boardTheme.lineMain;
+        ctx.lineWidth = isActive ? 3.2 : 2.6;
         ctx.beginPath();
         ctx.arc(ex, ey, halfGap, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
 
-        ctx.fillStyle = boardTheme.baselineDotCenter;
+        // Inner caramel disc
+        const discGrad = ctx.createRadialGradient(ex - 4, ey - 4, 2, ex, ey, halfGap - 4);
+        if (isClassicBoard) {
+          discGrad.addColorStop(0, '#dc9849');
+          discGrad.addColorStop(1, '#ab621e');
+        } else {
+          discGrad.addColorStop(0, boardTheme.baselineDotCenter);
+          discGrad.addColorStop(1, boardTheme.centerFill);
+        }
+        ctx.fillStyle = discGrad;
+        ctx.strokeStyle = boardTheme.lineMain;
+        ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(ex, ey, 5.5, 0, Math.PI * 2);
+        ctx.arc(ex, ey, halfGap - 4.5, 0, Math.PI * 2);
         ctx.fill();
+        ctx.stroke();
       }
     };
 
@@ -392,12 +524,12 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
     const simSeat = simStateRef.current.activeSeat ?? simStateRef.current.turn;
     const simSide = sideForSeat(simSeat, simCount);
     const isAimPhase = simStateRef.current.phase === 'aim' && !animShotRef.current.active;
-    drawBaseline(BASELINE_MIN_X, INNER_MAX - 92, BASELINE_MAX_X, INNER_MAX - 92, true, isAimPhase && simSide === 'south');
-    drawBaseline(BASELINE_MIN_X, INNER_MIN + 92, BASELINE_MAX_X, INNER_MIN + 92, true, isAimPhase && simSide === 'north');
-    drawBaseline(INNER_MIN + 92, BASELINE_MIN_X, INNER_MIN + 92, BASELINE_MAX_X, false, isAimPhase && simSide === 'west');
-    drawBaseline(INNER_MAX - 92, BASELINE_MIN_X, INNER_MAX - 92, BASELINE_MAX_X, false, isAimPhase && simSide === 'east');
+    drawBaseline(BASELINE_MIN_X, INNER_MAX - 78, BASELINE_MAX_X, INNER_MAX - 78, true, isAimPhase && simSide === 'south');
+    drawBaseline(BASELINE_MIN_X, INNER_MIN + 78, BASELINE_MAX_X, INNER_MIN + 78, true, isAimPhase && simSide === 'north');
+    drawBaseline(INNER_MIN + 78, BASELINE_MIN_X, INNER_MIN + 78, BASELINE_MAX_X, false, isAimPhase && simSide === 'west');
+    drawBaseline(INNER_MAX - 78, BASELINE_MIN_X, INNER_MAX - 78, BASELINE_MAX_X, false, isAimPhase && simSide === 'east');
 
-    // Helper: draw a turned wood/acrylic disc
+    // Helper: draw glossy 3D grooved carrom coin or ornate pearl-gold floral mandala striker
     const drawDisc = (
       x: number,
       y: number,
@@ -409,20 +541,25 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
       ctx.save();
       ctx.globalAlpha = alpha;
 
-      // Shadow
-      ctx.fillStyle = 'rgba(20, 10, 4, 0.35)';
+      // Grounded soft contact shadow
+      ctx.fillStyle = 'rgba(42, 20, 6, 0.24)';
       ctx.beginPath();
-      ctx.arc(x + 2, y + 3, r, 0, Math.PI * 2);
+      ctx.arc(x + 2.2, y + 4.2, r * 1.03, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(28, 12, 4, 0.34)';
+      ctx.beginPath();
+      ctx.arc(x + 1.4, y + 2.6, r * 0.99, 0, Math.PI * 2);
       ctx.fill();
 
-      const grad = ctx.createRadialGradient(x - r * 0.32, y - r * 0.34, r * 0.1, x, y, r);
+      // Base radial body gradient
+      const grad = ctx.createRadialGradient(x - r * 0.3, y - r * 0.36, r * 0.08, x, y, r);
       if (type === 'white') {
         grad.addColorStop(0, coinTheme.white[0]);
-        grad.addColorStop(0.65, coinTheme.white[1]);
+        grad.addColorStop(0.58, coinTheme.white[1]);
         grad.addColorStop(1, coinTheme.white[2]);
       } else if (type === 'black') {
         grad.addColorStop(0, coinTheme.black[0]);
-        grad.addColorStop(0.55, coinTheme.black[1]);
+        grad.addColorStop(0.52, coinTheme.black[1]);
         grad.addColorStop(1, coinTheme.black[2]);
       } else if (type === 'queen') {
         grad.addColorStop(0, coinTheme.queen[0]);
@@ -430,8 +567,8 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
         grad.addColorStop(1, coinTheme.queen[2]);
       } else {
         grad.addColorStop(0, coinTheme.striker[0]);
-        grad.addColorStop(0.45, coinTheme.striker[1]);
-        grad.addColorStop(0.78, coinTheme.striker[2]);
+        grad.addColorStop(0.55, coinTheme.striker[1]);
+        grad.addColorStop(0.86, coinTheme.striker[2]);
         grad.addColorStop(1, coinTheme.striker[3]);
       }
 
@@ -440,6 +577,7 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
 
+      // Crisp outer bevel border
       ctx.strokeStyle = highlightClearError
         ? '#ef4444'
         : type === 'white'
@@ -449,32 +587,124 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
         : type === 'queen'
         ? coinTheme.queenStroke
         : coinTheme.strikerStroke;
-      ctx.lineWidth = highlightClearError ? 3.5 : type === 'striker' ? 2.5 : 1.6;
-      ctx.stroke();
-
-      ctx.strokeStyle =
-        type === 'white'
-          ? coinTheme.whiteRing
-          : type === 'black'
-          ? coinTheme.blackRing
-          : type === 'queen'
-          ? coinTheme.queenRing
-          : coinTheme.strikerRing;
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.arc(x, y, r * 0.62, 0, Math.PI * 2);
+      ctx.lineWidth = highlightClearError ? 3.5 : type === 'striker' ? 2.0 : 1.4;
       ctx.stroke();
 
       if (type === 'striker') {
+        // Double outer rim groove
+        ctx.strokeStyle = isClassicCoins ? 'rgba(124, 83, 40, 0.38)' : coinTheme.strikerRing;
+        ctx.lineWidth = 1.1;
         ctx.beginPath();
-        ctx.arc(x, y, r * 0.32, 0, Math.PI * 2);
-        ctx.fillStyle = coinTheme.strikerCore;
+        ctx.arc(x, y, r * 0.87, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Ornate carved floral mandala medallion
+        ctx.save();
+        ctx.translate(x, y);
+        const ink = isClassicCoins ? '#784e24' : coinTheme.strikerRing;
+        ctx.strokeStyle = ink;
+        ctx.fillStyle = ink;
+
+        // Outer scalloped ring
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.69, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // 12 delicate outer teardrop petals
+        const outerPetals = 12;
+        for (let i = 0; i < outerPetals; i++) {
+          ctx.save();
+          ctx.rotate((i * Math.PI * 2) / outerPetals);
+          ctx.beginPath();
+          ctx.moveTo(0, -r * 0.24);
+          ctx.quadraticCurveTo(r * 0.14, -r * 0.5, 0, -r * 0.66);
+          ctx.quadraticCurveTo(-r * 0.14, -r * 0.5, 0, -r * 0.24);
+          ctx.lineWidth = 0.95;
+          ctx.stroke();
+
+          // Tiny accent dot between petal tip & rim
+          ctx.beginPath();
+          ctx.arc(0, -r * 0.74, r * 0.032, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // 6 inner rounded lotus petals
+        const innerPetals = 6;
+        for (let i = 0; i < innerPetals; i++) {
+          ctx.save();
+          ctx.rotate((i * Math.PI * 2) / innerPetals + Math.PI / 6);
+          ctx.beginPath();
+          ctx.moveTo(0, -r * 0.1);
+          ctx.quadraticCurveTo(r * 0.12, -r * 0.25, 0, -r * 0.36);
+          ctx.quadraticCurveTo(-r * 0.12, -r * 0.25, 0, -r * 0.1);
+          ctx.lineWidth = 0.95;
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Center ring & dot
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.13, 0, Math.PI * 2);
+        ctx.fillStyle = coinTheme.striker[0];
         ctx.fill();
-        ctx.strokeStyle = coinTheme.strikerRing;
+        ctx.lineWidth = 1.05;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.055, 0, Math.PI * 2);
+        ctx.fillStyle = ink;
+        ctx.fill();
+
+        ctx.restore();
+
+        // Top glossy acrylic highlight crescent
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+        ctx.lineWidth = 2.0;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(x, y, r * 0.88, Math.PI * 1.12, Math.PI * 1.56);
         ctx.stroke();
       } else {
+        // 3 crisp turned concentric grooves for glossy coins (matching reference image!)
+        const grooveRadii = [0.78, 0.56, 0.34];
+        for (const gr of grooveRadii) {
+          // Dark groove shadow
+          ctx.strokeStyle =
+            type === 'white'
+              ? 'rgba(110, 108, 100, 0.45)'
+              : type === 'black'
+              ? 'rgba(0, 0, 0, 0.78)'
+              : 'rgba(120, 10, 6, 0.58)';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(x, y, r * gr, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // Bright rim highlight on opposite edge of groove
+          ctx.strokeStyle =
+            type === 'white'
+              ? 'rgba(255, 255, 255, 0.92)'
+              : type === 'black'
+              ? 'rgba(220, 224, 232, 0.44)'
+              : 'rgba(255, 195, 175, 0.58)';
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.arc(x, y, r * gr - 1.1, Math.PI * 0.95, Math.PI * 1.65);
+          ctx.stroke();
+        }
+
+        // Crisp curved upper-left glossy specular sheen arc
+        ctx.strokeStyle =
+          type === 'white'
+            ? 'rgba(255, 255, 255, 0.95)'
+            : type === 'black'
+            ? 'rgba(240, 244, 252, 0.55)'
+            : 'rgba(255, 224, 210, 0.72)';
+        ctx.lineWidth = 1.8;
+        ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.arc(x, y, r * 0.3, 0, Math.PI * 2);
+        ctx.arc(x, y, r * 0.88, Math.PI * 1.15, Math.PI * 1.58);
         ctx.stroke();
       }
 
@@ -1002,7 +1232,7 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
   return (
     <div className="flex flex-col items-center justify-center w-full h-full min-h-0 gap-1.5 sm:gap-2">
       {/* Board Canvas */}
-      <div className="relative h-full max-h-[468px] w-auto max-w-full aspect-square compact-board-wrap rounded-[24px] shadow-[0_20px_46px_rgba(0,0,0,0.5)] overflow-hidden">
+      <div className="relative h-full max-h-[468px] w-auto max-w-full aspect-square compact-board-wrap rounded-[34px] shadow-[0_20px_46px_rgba(0,0,0,0.52)] overflow-hidden">
         <canvas
           ref={canvasRef}
           onPointerDown={handlePointerDown}
