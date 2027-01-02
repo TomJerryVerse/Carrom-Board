@@ -500,7 +500,7 @@ function findOpenCenterSpot(coins: ReadonlyArray<CarromCoin>): { x: number; y: n
   return { x: CENTER, y: CENTER };
 }
 
-function returnCoinToBoard(coins: CarromCoin[], color: 'white' | 'black' | 'queen'): boolean {
+export function returnCoinToBoard(coins: CarromCoin[], color: 'white' | 'black' | 'queen'): boolean {
   const target = coins.find((c) => c.pocketed && c.color === color);
   if (!target) return false;
   const spot = findOpenCenterSpot(coins);

@@ -283,29 +283,62 @@ export const LobbyPanel: React.FC<LobbyPanelProps> = ({
           </div>
         )}
 
-        {/* Carrom 2P / 4P selector */}
+        {/* Carrom 2P / 4P & Match Format selectors */}
         {isCarrom &&
           (isOwner ? (
-            <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#081f19] border border-[#1f4d41]">
-              {([2, 4] as const).map((cnt) => (
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#081f19] border border-[#1f4d41]">
+                {([2, 4] as const).map((cnt) => (
+                  <button
+                    key={cnt}
+                    type="button"
+                    onClick={() => onSetPlayerCount(cnt)}
+                    className={`font-f4t h-8 px-3.5 rounded-lg text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+                      playerCount === cnt
+                        ? 'bg-[#1a5243] text-[#f4f1e8] ring-1 ring-[#3c836e]'
+                        : 'text-[#9abcb0] hover:text-[#f4f1e8]'
+                    }`}
+                  >
+                    {cnt === 2 ? '2 Players' : '4 Players · 2v2'}
+                  </button>
+                ))}
+              </div>
+              <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#081f19] border border-[#1f4d41]">
                 <button
-                  key={cnt}
                   type="button"
-                  onClick={() => onSetPlayerCount(cnt)}
-                  className={`font-f4t h-8 px-3.5 rounded-lg text-xs font-bold transition whitespace-nowrap cursor-pointer ${
-                    playerCount === cnt
-                      ? 'bg-[#1a5243] text-[#f4f1e8] ring-1 ring-[#3c836e]'
+                  onClick={() => onUpdateSettings({ carromMatchMode: 'match25' })}
+                  className={`font-f4t h-8 px-3 rounded-lg text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+                    (lobby.settings.carromMatchMode ?? 'match25') === 'match25'
+                      ? 'bg-[#e8b838] text-[#161512]'
                       : 'text-[#9abcb0] hover:text-[#f4f1e8]'
                   }`}
                 >
-                  {cnt === 2 ? '2 Players' : '4 Players · 2v2'}
+                  25 Pts / 8 Boards
                 </button>
-              ))}
+                <button
+                  type="button"
+                  onClick={() => onUpdateSettings({ carromMatchMode: 'single' })}
+                  className={`font-f4t h-8 px-3 rounded-lg text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+                    lobby.settings.carromMatchMode === 'single'
+                      ? 'bg-[#e8b838] text-[#161512]'
+                      : 'text-[#9abcb0] hover:text-[#f4f1e8]'
+                  }`}
+                >
+                  Single Board
+                </button>
+              </div>
             </div>
           ) : (
-            <span className="font-f4t text-[11px] font-bold uppercase tracking-wider text-[#8fb8a9] px-2.5 py-1 rounded-lg bg-[#081f19] border border-[#1f4d41]">
-              {playerCount === 2 ? '2 Players · 1v1' : '4 Players · 2v2'}
-            </span>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <span className="font-f4t text-[11px] font-bold uppercase tracking-wider text-[#8fb8a9] px-2.5 py-1 rounded-lg bg-[#081f19] border border-[#1f4d41]">
+                {playerCount === 2 ? '2 Players · 1v1' : '4 Players · 2v2'}
+              </span>
+              <span className="font-f4t text-[11px] font-bold uppercase tracking-wider text-[#e8b838] px-2.5 py-1 rounded-lg bg-[#081f19] border border-[#1f4d41]">
+                {lobby.settings.carromMatchMode === 'single'
+                  ? 'Single Board'
+                  : '25 Pts / 8 Boards'}
+              </span>
+            </div>
           ))}
 
         {/* Seats Layout */}
@@ -432,44 +465,6 @@ export const LobbyPanel: React.FC<LobbyPanelProps> = ({
                 ) : (
                   <span className="font-f4t text-xs font-bold text-[#f4f1e8]">
                     {lobby.settings.guti16ForcedCapture ? 'On' : 'Off'}
-                  </span>
-                )}
-              </div>
-            )}
-
-            {isCarrom && (
-              <div className="flex items-center gap-2">
-                <span className="font-f4t text-xs font-semibold text-[#b4cabf]">Format:</span>
-                {isOwner ? (
-                  <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[#061813]">
-                    <button
-                      type="button"
-                      onClick={() => onUpdateSettings({ carromMatchMode: 'match25' })}
-                      className={`font-f4t px-2.5 py-1 rounded-md text-xs font-bold transition whitespace-nowrap cursor-pointer ${
-                        (lobby.settings.carromMatchMode ?? 'match25') === 'match25'
-                          ? 'bg-[#e8b838] text-[#161512]'
-                          : 'text-[#b4cabf] hover:text-[#f4f1e8]'
-                      }`}
-                    >
-                      25 Pts / 8 Boards
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onUpdateSettings({ carromMatchMode: 'single' })}
-                      className={`font-f4t px-2.5 py-1 rounded-md text-xs font-bold transition whitespace-nowrap cursor-pointer ${
-                        lobby.settings.carromMatchMode === 'single'
-                          ? 'bg-[#e8b838] text-[#161512]'
-                          : 'text-[#b4cabf] hover:text-[#f4f1e8]'
-                      }`}
-                    >
-                      Single Board
-                    </button>
-                  </div>
-                ) : (
-                  <span className="font-f4t text-xs font-bold text-[#f4f1e8]">
-                    {lobby.settings.carromMatchMode === 'single'
-                      ? 'Single Board'
-                      : '25 Pts / 8 Boards'}
                   </span>
                 )}
               </div>

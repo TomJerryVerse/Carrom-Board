@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   BookOpen,
   Clock,
+  Eye,
   Palette,
   RotateCcw,
   Undo2,
@@ -52,10 +53,12 @@ import {
 } from './games/guti16/engine';
 import { Guti16Board } from './games/guti16/Guti16Board';
 import {
+  cloneCarromState,
   createCarromState,
   findClosestClearBaselinePos,
   normFromBaselinePoint,
   resolveCarromShotEnd,
+  returnCoinToBoard,
   sideForSeat,
   type ShotTelemetry,
 } from './games/carrom/physics';
@@ -91,7 +94,7 @@ function createDefaultSettings(): RoomSettings {
     carromFlipView: true,
     carromPlayerCount: 4,
     carromMatchMode: 'match25',
-    turnTimerEnabled: false,
+    turnTimerEnabled: true,
     botDifficulty: 'medium',
   };
 }
@@ -1176,7 +1179,7 @@ export default function App() {
       ? `${lobby.matchNumber}:g3:${currentTurnSlot}:${guti3State.moveCount}`
       : activeGameId === 'guti16'
       ? `${lobby.matchNumber}:g16:${currentTurnSlot}:${guti16State.moveCount}:${guti16State.chainPiece ?? ''}`
-      : `${lobby.matchNumber}:cr:${currentTurnSlot}:${carromState.shotCount}:${carromState.phase}`;
+      : `${lobby.matchNumber}:cr:${carromActiveSeat}:${carromState.shotCount}:${carromState.phase}`;
 
   const turnTimerRunning =
     effectiveScreen === 'PLAYING' &&
@@ -1196,6 +1199,14 @@ export default function App() {
     }, 1000);
     return () => window.clearInterval(interval);
   }, [turnTimerRunning, turnKey]);
+
+  // Subtle wood clock tick during final 5 seconds
+  useEffect(() => {
+    if (!turnTimerRunning) return;
+    if (turnSecondsLeft >= 1 && turnSecondsLeft <= 5) {
+      sound.playSelect();
+    }
+  }, [turnTimerRunning, turnSecondsLeft]);
 
   useEffect(() => {
     if (!turnTimerRunning || !isHost || turnSecondsLeft > 0) return;
@@ -1219,12 +1230,22 @@ export default function App() {
       return;
     }
     if (activeGameId === 'carrom') {
-      const cur = carromRef.current;
+      const cur = cloneCarromState(carromRef.current);
       if (cur.phase !== 'aim' || cur.winner !== null) return;
       const playerCount: 2 | 4 = cur.playerCount ?? 2;
       const curSeat: SeatIndex = cur.activeSeat ?? cur.turn;
       const nextSeat: SeatIndex = (((curSeat + 1) % playerCount) as SeatIndex);
       const nextTurn: PlayerSlot = playerCount === 4 ? teamOfSeat(nextSeat) : cur.turn === 0 ? 1 : 0;
+
+      // If timed-out player owed a pending Queen cover, return Queen to center
+      const hadPendingMine =
+        (cur.turn === 0 && cur.queenStatus === 'pending_0') ||
+        (cur.turn === 1 && cur.queenStatus === 'pending_1');
+      if (hadPendingMine) {
+        returnCoinToBoard(cur.coins, 'queen');
+        cur.queenStatus = 'on_board';
+      }
+
       const nextSide = sideForSeat(nextSeat, playerCount);
       const nextPos = findClosestClearBaselinePos(0.5, nextSide, cur.coins);
       const nextState: CarromState = {
@@ -1240,9 +1261,11 @@ export default function App() {
           pocketed: false,
         },
         lastEvent: {
-          text: "Time's up — turn passed",
+          text: hadPendingMine
+            ? "Time's up — Queen returned, striker passed"
+            : "Time's up — striker passed",
           player: cur.turn,
-          tone: 'neutral',
+          tone: 'bad',
           id: Date.now(),
         },
       };
@@ -1250,7 +1273,14 @@ export default function App() {
       setCarromState(nextState);
       setCarromPendingShot(null);
       setCarromStrikerPreview(null);
-      showBanner({ text: "Time's up — turn passed", tone: 'neutral' });
+      sound.playFoul();
+      haptic([25, 25]);
+      showBanner({
+        text: hadPendingMine
+          ? "Time's up — Queen returned, striker passed"
+          : "Time's up — striker passed",
+        tone: 'crimson',
+      });
       if (playModeRef.current === 'friends' && f4tSdk.inFree4Talk && f4tSdk.isMeOwner()) {
         seqRef.current += 1;
         f4tSdk.broadcast({ type: 'CARROM_SYNC', state: nextState, seq: seqRef.current }, 'TCP');
@@ -1859,23 +1889,49 @@ export default function App() {
 
   const matchHud =
     effectiveScreen === 'PLAYING' ? (
-      activeGameId === 'carrom' && carromState.practiceMode ? (
-        <div className="flex items-center justify-center gap-2 min-w-0">
-          <span className="h-7 px-3 rounded-full bg-[#17473a] border border-[#e8b838] text-[11px] font-bold text-[#e8b838] inline-flex items-center gap-1.5 whitespace-nowrap">
-            Practice Mode
-          </span>
-          <span className="text-[11px] font-bold text-[#d6e4dc] tabular-nums whitespace-nowrap">
-            W {carromState.pocketedWhite}/9 · B {carromState.pocketedBlack}/9
-          </span>
-          <button
-            type="button"
-            onClick={handleRematch}
-            className="h-7 px-2.5 rounded-lg bg-[#11352c] border border-[#2c6b5a] text-[#f4f1e8] hover:border-[#e8b838] hover:text-[#e8b838] text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer transition"
+      activeGameId === 'carrom' ? (
+        carromState.practiceMode ? (
+          <div className="flex items-center justify-center gap-2 min-w-0">
+            <span className="h-7 px-3 rounded-full bg-[#17473a] border border-[#e8b838] text-[11px] font-bold text-[#e8b838] inline-flex items-center gap-1.5 whitespace-nowrap">
+              Practice Mode
+            </span>
+            <span className="text-[11px] font-bold text-[#d6e4dc] tabular-nums whitespace-nowrap">
+              W {carromState.pocketedWhite}/9 · B {carromState.pocketedBlack}/9
+            </span>
+            <button
+              type="button"
+              onClick={handleRematch}
+              className="h-7 px-2.5 rounded-lg bg-[#11352c] border border-[#2c6b5a] text-[#f4f1e8] hover:border-[#e8b838] hover:text-[#e8b838] text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer transition"
+            >
+              <RotateCcw className="w-3 h-3" />
+              Reset Rack
+            </button>
+          </div>
+        ) : lobby.spectatorIds.length > 0 ? (
+          <div
+            className="flex items-center justify-center gap-1.5 min-w-0"
+            aria-label={`${lobby.spectatorIds.length} viewing`}
+            title={`${lobby.spectatorIds.length} ${lobby.spectatorIds.length === 1 ? 'viewer' : 'viewers'}`}
           >
-            <RotateCcw className="w-3 h-3" />
-            Reset Rack
-          </button>
-        </div>
+            <Eye className="w-3.5 h-3.5 text-[#8cb8a8] shrink-0" aria-hidden="true" />
+            <div className="flex items-center -space-x-2">
+              {lobby.spectatorIds.slice(0, 6).map((uid) => (
+                <F4TAvatar
+                  key={uid}
+                  userId={uid}
+                  inFree4Talk={inFree4Talk && playMode === 'friends'}
+                  sizeClass="w-6 h-6"
+                  ringClass="ring-2 ring-[#081f1a] border border-[#2c6b5a]"
+                />
+              ))}
+              {lobby.spectatorIds.length > 6 && (
+                <span className="w-6 h-6 rounded-full bg-[#133d32] border border-[#2c6b5a] ring-2 ring-[#081f1a] text-[9px] font-bold text-[#e8b838] flex items-center justify-center tabular-nums">
+                  +{lobby.spectatorIds.length - 6}
+                </span>
+              )}
+            </div>
+          </div>
+        ) : null
       ) : (
       <div className="flex items-center justify-center gap-1 sm:gap-1.5 min-w-0">
         {/* Seat 0 slim pill */}
@@ -1894,49 +1950,23 @@ export default function App() {
               isBot={lobby.seats[0].kind === 'bot'}
               inFree4Talk={inFree4Talk && playMode === 'friends'}
               sizeClass="w-5 h-5 sm:w-6 sm:h-6"
-              ringClass={activeGameId === 'carrom' && lobby.seats.length === 4 && carromActiveSeat === 0 ? 'ring-2 ring-[#e8b838]' : undefined}
             />
-            {activeGameId === 'carrom' && lobby.seats.length === 4 && lobby.seats[2] && (
-              <F4TAvatar
-                userId={lobby.seats[2].userId}
-                isBot={lobby.seats[2].kind === 'bot'}
-                inFree4Talk={inFree4Talk && playMode === 'friends'}
-                sizeClass="w-5 h-5 sm:w-6 sm:h-6"
-                ringClass={carromActiveSeat === 2 ? 'ring-2 ring-[#e8b838]' : undefined}
-              />
-            )}
           </div>
-          {activeGameId === 'carrom' && lobby.seats.length === 4 ? (
-            <span className="text-[11px] font-bold text-[#f4f1e8] whitespace-nowrap">
-              White
-            </span>
-          ) : (
-            <F4TName
-              userId={lobby.seats[0].userId}
-              fallbackLabel={getFallbackSeatName(0)}
-              isBot={lobby.seats[0].kind === 'bot'}
-              inFree4Talk={inFree4Talk && playMode === 'friends'}
-              widthClass="w-[52px] sm:w-[68px]"
-              fontSize="11px"
-              fontWeight="700"
-              lineHeight="14px"
-              color="#F4F1E8"
-              textAlign="left"
-            />
-          )}
-          {activeGameId !== 'guti3' && (
+          <F4TName
+            userId={lobby.seats[0].userId}
+            fallbackLabel={getFallbackSeatName(0)}
+            isBot={lobby.seats[0].kind === 'bot'}
+            inFree4Talk={inFree4Talk && playMode === 'friends'}
+            widthClass="w-[52px] sm:w-[68px]"
+            fontSize="11px"
+            fontWeight="700"
+            lineHeight="14px"
+            color="#F4F1E8"
+            textAlign="left"
+          />
+          {activeGameId === 'guti16' && (
             <span className="text-[10px] font-bold text-[#9fc0b2] tabular-nums shrink-0">
-              {activeGameId === 'guti16'
-                ? guti16State.counts[0]
-                : `${carromState.pocketedWhite}/9`}
-            </span>
-          )}
-          {activeGameId === 'carrom' && (carromState.dueCount?.[0] ?? 0) > 0 && (
-            <span
-              title="Unpaid foul Due coin(s) owed by White"
-              className="text-[9px] font-bold text-[#fecaca] bg-[#5c1f1c] border border-[#b91c1c] rounded px-1 leading-[14px] whitespace-nowrap tabular-nums"
-            >
-              Due:{carromState.dueCount?.[0]}
+              {guti16State.counts[0]}
             </span>
           )}
           <span
@@ -1945,34 +1975,14 @@ export default function App() {
           />
         </div>
 
-        {/* Center score, optional Carrom Q badge & tiny quick icons */}
+        {/* Center score & tiny quick icons */}
         <div className="flex items-center gap-1 shrink-0 px-0.5">
-          {isCarromMatch25 ? (
-            <span
-              className="text-[11px] sm:text-xs font-bold text-[#e8b838] tabular-nums whitespace-nowrap px-0.5 inline-flex items-center gap-1"
-              title={`Board ${carromBoardNumber} of 8 · Match to 25 points`}
-            >
-              <span>{carromMatchScores[0]}–{carromMatchScores[1]}</span>
-              <span className="text-[9px] font-semibold text-[#9fc0b2]">
-                B{carromBoardNumber}
-              </span>
-            </span>
-          ) : (
-            <span
-              className="text-[11px] sm:text-xs font-bold text-[#e8b838] tabular-nums whitespace-nowrap px-0.5"
-              title="Series score"
-            >
-              {seriesWins[0]}–{seriesWins[1]}
-            </span>
-          )}
-          {activeGameId === 'carrom' && carromState.isBreakShot && (
-            <span
-              title="Break shot: potting any coin keeps your turn"
-              className="text-[9px] font-bold text-[#fde047] bg-[#362b0c] border border-[#a88635] rounded px-1 leading-[14px] whitespace-nowrap"
-            >
-              Break
-            </span>
-          )}
+          <span
+            className="text-[11px] sm:text-xs font-bold text-[#e8b838] tabular-nums whitespace-nowrap px-0.5"
+            title="Series score"
+          >
+            {seriesWins[0]}–{seriesWins[1]}
+          </span>
           {turnTimerRunning && (
             <span
               className={`text-[10px] font-bold tabular-nums ${
@@ -1982,32 +1992,7 @@ export default function App() {
               {turnSecondsLeft}s
             </span>
           )}
-          {activeGameId === 'carrom' && (
-            <span
-              title={
-                carromState.queenStatus === 'on_board'
-                  ? 'Queen on board'
-                  : carromState.queenStatus === 'pending_0'
-                  ? 'Cover Queen (White)'
-                  : carromState.queenStatus === 'pending_1'
-                  ? 'Cover Queen (Black)'
-                  : carromState.queenStatus === 'covered_0'
-                  ? 'Queen covered by White'
-                  : 'Queen covered by Black'
-              }
-              className={`inline-flex items-center gap-0.5 h-5 px-1 rounded border text-[9px] font-bold leading-none shrink-0 ${
-                carromState.queenStatus.startsWith('pending')
-                  ? 'bg-[#3d1f14] border-[#e8b838] text-[#fde047]'
-                  : carromState.queenStatus.startsWith('covered')
-                  ? 'bg-[#1f3d2f] border-[#34c77b] text-[#bbf7d0]'
-                  : 'bg-[#11352c] border-[#23594a] text-[#fca5a5]'
-              }`}
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-[#e11d48] shrink-0" aria-hidden="true" />
-              Q
-            </span>
-          )}
-          {(playMode === 'solo' || playMode === 'local') && activeGameId !== 'carrom' && (
+          {(playMode === 'solo' || playMode === 'local') && (
             <button
               type="button"
               disabled={undoCount === 0 || activeWinner !== null}
@@ -2043,62 +2028,32 @@ export default function App() {
           }`}
         >
           <span
-            className={`w-2 h-2 rounded-full shrink-0 border ${
-              activeGameId === 'carrom'
-                ? 'bg-[#25262a] border-[#9ca3af]'
-                : 'bg-[#c93531] border-[#fca5a5]'
-            }`}
+            className="w-2 h-2 rounded-full shrink-0 border bg-[#c93531] border-[#fca5a5]"
             aria-hidden="true"
           />
-          {activeGameId === 'carrom' && (carromState.dueCount?.[1] ?? 0) > 0 && (
-            <span
-              title="Unpaid foul Due coin(s) owed by Black"
-              className="text-[9px] font-bold text-[#fecaca] bg-[#5c1f1c] border border-[#b91c1c] rounded px-1 leading-[14px] whitespace-nowrap tabular-nums"
-            >
-              Due:{carromState.dueCount?.[1]}
-            </span>
-          )}
-          {activeGameId !== 'guti3' && (
+          {activeGameId === 'guti16' && (
             <span className="text-[10px] font-bold text-[#9fc0b2] tabular-nums shrink-0">
-              {activeGameId === 'guti16'
-                ? guti16State.counts[1]
-                : `${carromState.pocketedBlack}/9`}
+              {guti16State.counts[1]}
             </span>
           )}
-          {activeGameId === 'carrom' && lobby.seats.length === 4 ? (
-            <span className="text-[11px] font-bold text-[#f4f1e8] whitespace-nowrap">
-              Black
-            </span>
-          ) : (
-            <F4TName
-              userId={lobby.seats[1].userId}
-              fallbackLabel={getFallbackSeatName(1)}
-              isBot={lobby.seats[1].kind === 'bot'}
-              inFree4Talk={inFree4Talk && playMode === 'friends'}
-              widthClass="w-[52px] sm:w-[68px]"
-              fontSize="11px"
-              fontWeight="700"
-              lineHeight="14px"
-              color="#F4F1E8"
-              textAlign="right"
-            />
-          )}
+          <F4TName
+            userId={lobby.seats[1].userId}
+            fallbackLabel={getFallbackSeatName(1)}
+            isBot={lobby.seats[1].kind === 'bot'}
+            inFree4Talk={inFree4Talk && playMode === 'friends'}
+            widthClass="w-[52px] sm:w-[68px]"
+            fontSize="11px"
+            fontWeight="700"
+            lineHeight="14px"
+            color="#F4F1E8"
+            textAlign="right"
+          />
           <div className="flex items-center -space-x-1.5 shrink-0">
-            {activeGameId === 'carrom' && lobby.seats.length === 4 && lobby.seats[3] && (
-              <F4TAvatar
-                userId={lobby.seats[3].userId}
-                isBot={lobby.seats[3].kind === 'bot'}
-                inFree4Talk={inFree4Talk && playMode === 'friends'}
-                sizeClass="w-5 h-5 sm:w-6 sm:h-6"
-                ringClass={carromActiveSeat === 3 ? 'ring-2 ring-[#e8b838]' : undefined}
-              />
-            )}
             <F4TAvatar
               userId={lobby.seats[1].userId}
               isBot={lobby.seats[1].kind === 'bot'}
               inFree4Talk={inFree4Talk && playMode === 'friends'}
               sizeClass="w-5 h-5 sm:w-6 sm:h-6"
-              ringClass={activeGameId === 'carrom' && lobby.seats.length === 4 && carromActiveSeat === 1 ? 'ring-2 ring-[#e8b838]' : undefined}
             />
           </div>
         </div>
@@ -2141,13 +2096,24 @@ export default function App() {
         </div>
 
         {/* Center inline HUD on desktop/tablet during active match */}
-        {effectiveScreen === 'PLAYING' && (
+        {effectiveScreen === 'PLAYING' && matchHud && (
           <div className="hidden sm:flex items-center justify-center flex-1 min-w-0">
             {matchHud}
           </div>
         )}
 
         <div className="flex items-center gap-1 shrink-0">
+          {effectiveScreen === 'PLAYING' && activeGameId === 'carrom' && !carromState.practiceMode && isHost && (
+            <button
+              type="button"
+              onClick={handleRematch}
+              title="Restart match"
+              className="w-7 h-7 rounded-md bg-[#11352c] border border-[#215245] text-[#d6e4dc] hover:text-[#e8b838] hover:border-[#e8b838] flex items-center justify-center cursor-pointer"
+              aria-label="Restart match"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setThemeOpen(true)}
@@ -2413,21 +2379,40 @@ export default function App() {
                               <h2 className="text-xl font-bold text-[#f4f1e8] tracking-tight">
                                 {meta.title}
                               </h2>
+                              {id === 'carrom' && (
+                                <p className="text-[11px] font-medium text-[#9fc0b2] -mt-2.5">
+                                  Official Rules · 25 Pts / 8 Boards
+                                </p>
+                              )}
 
                               {IS_SINGLE_GAME && controlsContent}
 
                               <div className="w-full mt-auto flex flex-col gap-2">
                                 {inFree4Talk && isRoomOwner ? (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleCreateFriendsRoom(id);
-                                    }}
-                                    className="w-full min-h-[44px] px-4 rounded-xl bg-[#e8b838] text-[#161512] font-bold text-sm hover:brightness-105 transition whitespace-nowrap cursor-pointer"
-                                  >
-                                    + Create Match
-                                  </button>
+                                  <div className="flex flex-col gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleCreateFriendsRoom(id);
+                                      }}
+                                      className="w-full min-h-[44px] px-4 rounded-xl bg-[#e8b838] text-[#161512] font-bold text-sm hover:brightness-105 transition whitespace-nowrap cursor-pointer"
+                                    >
+                                      + Create Match
+                                    </button>
+                                    {id === 'carrom' && (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleStartPractice();
+                                        }}
+                                        className="w-full min-h-[38px] px-3 rounded-xl bg-[#0b2720] border border-[#225446] text-[#b4cabf] font-semibold text-xs hover:text-[#f4f1e8] hover:border-[#e8b838] transition whitespace-nowrap cursor-pointer"
+                                      >
+                                        Practice Mode
+                                      </button>
+                                    )}
+                                  </div>
                                 ) : (
                                   <div className="flex flex-col gap-2">
                                     <div className="flex gap-2">
@@ -2507,12 +2492,14 @@ export default function App() {
       {effectiveScreen === 'PLAYING' && (
         <main className="compact-game-pad flex-1 min-h-0 px-2 sm:px-4 py-1.5 sm:py-2 flex flex-col items-center gap-1 overflow-hidden">
           {/* Mobile-only compact HUD (on sm+ screens it sits inside the top header bar) */}
-          <div className="sm:hidden shrink-0 w-full flex items-center justify-center py-0.5">
-            {matchHud}
-          </div>
+          {matchHud && (
+            <div className="sm:hidden shrink-0 w-full flex items-center justify-center py-0.5">
+              {matchHud}
+            </div>
+          )}
 
-          {/* Optional hairline timer bar, Spectator label, or Winning Move beat */}
-          {turnTimerRunning && activeWinner === null && (
+          {/* Optional hairline timer bar (non-Carrom), Spectator label, or Winning Move beat */}
+          {turnTimerRunning && activeWinner === null && activeGameId !== 'carrom' && (
             <div className="shrink-0 w-full max-w-[320px] mx-auto h-[3px] rounded-full bg-[#13382e] overflow-hidden">
               <div
                 className={`h-full transition-[width] duration-1000 linear ${
@@ -2561,6 +2548,14 @@ export default function App() {
                 canInteract={canInteractBoard}
                 mySlot={mySlot}
                 mySeat={mySeatIdx}
+                seats={lobby.seats}
+                inFree4Talk={inFree4Talk && playMode === 'friends'}
+                meId={meId}
+                matchScores={carromMatchScores}
+                boardNumber={carromBoardNumber}
+                matchMode={lobby.settings.carromMatchMode}
+                turnSecondsLeft={turnTimerRunning ? turnSecondsLeft : null}
+                turnTimerTotal={TURN_TIMER_SEC}
                 flipForP2={lobby.settings.carromFlipView && playMode === 'friends'}
                 boardThemeId={themePrefs.carromBoard}
                 coinThemeId={themePrefs.carromCoins}
