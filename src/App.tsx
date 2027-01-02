@@ -6,6 +6,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  BarChart3,
   BookOpen,
   Clock,
   Crosshair,
@@ -38,6 +39,7 @@ import {
   type SeatInfo,
 } from './types/game';
 import { F4TAvatar, F4TName } from './components/F4TIdentity';
+import { CarromStatsModal } from './components/CarromStatsModal';
 import { LobbyPanel } from './components/LobbyPanel';
 import { ResultModal } from './components/ResultModal';
 import { RulesModal } from './components/RulesModal';
@@ -163,6 +165,7 @@ export default function App() {
   const [joinedRoom, setJoinedRoom] = useState<boolean>(false);
   const [soloDifficulty, setSoloDifficulty] = useState<BotDifficulty>('medium');
   const [rulesOpenFor, setRulesOpenFor] = useState<GameId | null>(null);
+  const [statsOpen, setStatsOpen] = useState<boolean>(false);
   const [settingsMenuOpen, setSettingsMenuOpen] = useState<boolean>(false);
   const settingsMenuRef = useRef<HTMLDivElement | null>(null);
   const [muted, setMuted] = useState<boolean>(false);
@@ -2395,6 +2398,19 @@ export default function App() {
                       </span>
                     </button>
 
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setSettingsMenuOpen(false);
+                        setStatsOpen(true);
+                      }}
+                      className="w-full px-2.5 py-2 rounded-lg text-[12px] font-semibold text-[#f4f1e8] hover:bg-[#154236] flex items-center gap-2 cursor-pointer transition"
+                    >
+                      <BarChart3 className="w-3.5 h-3.5 text-[#34c77b] shrink-0" />
+                      <span>Stats</span>
+                    </button>
+
                     {!carromState.practiceMode && isHost && (
                       <button
                         type="button"
@@ -2849,6 +2865,20 @@ export default function App() {
       {/* Rules Modal */}
       {rulesOpenFor !== null && (
         <RulesModal gameId={rulesOpenFor} onClose={() => setRulesOpenFor(null)} />
+      )}
+
+      {/* Live Match Stats Modal */}
+      {statsOpen && effectiveScreen === 'PLAYING' && activeGameId === 'carrom' && (
+        <CarromStatsModal
+          state={carromState}
+          seats={lobby.seats}
+          inFree4Talk={inFree4Talk && playMode === 'friends'}
+          matchMode={lobby.settings.carromMatchMode}
+          matchScores={carromMatchScores}
+          boardNumber={carromBoardNumber}
+          spectatorCount={lobby.spectatorIds.length}
+          onClose={() => setStatsOpen(false)}
+        />
       )}
     </div>
   );
