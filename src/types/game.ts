@@ -25,6 +25,7 @@ export interface RoomSettings {
   guti16ForcedCapture: boolean;
   carromFlipView: boolean;
   carromPlayerCount: 2 | 4;
+  carromMatchMode: 'match25' | 'single';
   turnTimerEnabled: boolean;
   botDifficulty: BotDifficulty;
 }
@@ -121,6 +122,19 @@ export interface CarromState {
   winner: PlayerSlot | 'draw' | null;
   winReason: 'cleared' | null;
   foulCount: [number, number];
+  dueCount?: [number, number]; // Pending unpaid penalty coins owed by each team
+  isBreakShot?: boolean; // First shot of board
+  breakBy?: PlayerSlot; // Toss winner who broke first
+  practiceMode?: boolean; // Solo free-practice (no turn switching)
+  matchScores?: [number, number]; // Cumulative official match points (to 25)
+  boardNumber?: number; // Current board number in match (1..8)
+  lastBoardBreakdown?: {
+    winner: PlayerSlot;
+    coinPoints: number;
+    queenBonus: number;
+    queenCappedAt21: boolean;
+    totalPoints: number;
+  } | null;
 }
 
 export interface BannerNotice {
@@ -192,14 +206,17 @@ export const GAME_META: Record<
   carrom: {
     id: 'carrom',
     title: 'Carrom Board',
-    subtitle: 'Flick the striker, cover the Red Queen, and pocket all 9 coins.',
-    minPlayers: '2 Players',
+    subtitle: 'Official rules: Toss, Break, Queen Cover, Due penalties & 25-point matches.',
+    minPlayers: '2–4 Players',
     rules: [
-      'White coins belong to Seat 1; Black coins belong to Seat 2. Clear all 9 of your coins to win.',
-      'Slide the striker along your baseline, then pull back from the striker to aim and shoot.',
-      'Pocket your own coin to keep shooting. Pocketing the Red Queen requires covering it with your coin.',
-      'If you fail to cover the Queen on your very next turn, it returns to the center circle.',
-      'Pocketing the striker is a foul: your turn ends and one potted coin returns to center.',
+      '19 coins: 9 White (Team 1), 9 Black (Team 2), and 1 Red Queen. A toss decides who breaks first.',
+      'Break shot: pocketing any coin on the first shot keeps your turn; pocketing the striker is a foul.',
+      'Normal shots: pocket your own coin to shoot again. Pocketing only an opponent coin passes the turn.',
+      'Red Queen: you must have at least 1 own coin pocketed first, then cover the Queen on the next shot (or same shot). Failed cover returns the Queen to center.',
+      'Foul & Due: pocketing the striker incurs a Foul (+1 Due). One pocketed coin returns to center immediately, or as soon as you next pocket one.',
+      'Cannot win while Queen is undecided or while you owe a Due coin.',
+      'Scoring (25 pts or 8 boards): winner earns 1 pt per opponent coin left on board + 3 bonus pts for covering the Queen (if score is below 21).',
+      '4-Player Team Mode: partners sit opposite each other (White: Bottom & Top, Black: Right & Left) and rotate clockwise.',
     ],
   },
 };

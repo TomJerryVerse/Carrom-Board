@@ -90,6 +90,7 @@ function createDefaultSettings(): RoomSettings {
     guti16ForcedCapture: false,
     carromFlipView: true,
     carromPlayerCount: 4,
+    carromMatchMode: 'match25',
     turnTimerEnabled: false,
     botDifficulty: 'medium',
   };
@@ -159,6 +160,8 @@ export default function App() {
   const [muted, setMuted] = useState<boolean>(false);
   const [banner, setBanner] = useState<BannerNotice | null>(null);
   const [seriesWins, setSeriesWins] = useState<[number, number]>([0, 0]);
+  const [carromMatchScores, setCarromMatchScores] = useState<[number, number]>([0, 0]);
+  const [carromBoardNumber, setCarromBoardNumber] = useState<number>(1);
   const [undoCount, setUndoCount] = useState<number>(0);
   const [turnSecondsLeft, setTurnSecondsLeft] = useState<number>(TURN_TIMER_SEC);
   const [showResultModal, setShowResultModal] = useState<boolean>(false);
@@ -200,6 +203,8 @@ export default function App() {
   const guti3Ref = useRef<Guti3State>(guti3State);
   const guti16Ref = useRef<Guti16State>(guti16State);
   const carromRef = useRef<CarromState>(carromState);
+  const carromMatchScoresRef = useRef<[number, number]>(carromMatchScores);
+  const carromBoardNumberRef = useRef<number>(carromBoardNumber);
   const guti3HistoryRef = useRef<Guti3State[]>([]);
   const guti16HistoryRef = useRef<Guti16State[]>([]);
   const lastScoredMatchRef = useRef<string | null>(null);
@@ -215,6 +220,8 @@ export default function App() {
   guti3Ref.current = guti3State;
   guti16Ref.current = guti16State;
   carromRef.current = carromState;
+  carromMatchScoresRef.current = carromMatchScores;
+  carromBoardNumberRef.current = carromBoardNumber;
   playModeRef.current = playMode;
 
   const showBanner = useCallback((notice: Omit<BannerNotice, 'id'>) => {
@@ -280,7 +287,16 @@ export default function App() {
   );
 
   const initializeGameState = useCallback(
-    (gameId: GameId, settings: RoomSettings) => {
+    (
+      gameId: GameId,
+      settings: RoomSettings,
+      options?: {
+        breakBy?: PlayerSlot;
+        practiceMode?: boolean;
+        matchScores?: [number, number];
+        boardNumber?: number;
+      }
+    ) => {
       setCarromPendingShot(null);
       setCarromStrikerPreview(null);
       guti3HistoryRef.current = [];
@@ -299,12 +315,119 @@ export default function App() {
         setGuti16State(s);
         return s;
       }
-      const s = createCarromState(settings.carromPlayerCount);
+      const practiceMode = !!options?.practiceMode;
+      const breakBy: PlayerSlot = practiceMode
+        ? 0
+        : options?.breakBy ?? (Math.random() < 0.5 ? 0 : 1);
+      const nextScores: [number, number] = options?.matchScores ?? [0, 0];
+      const nextBoardNum = options?.boardNumber ?? 1;
+      const s: CarromState = {
+        ...createCarromState(practiceMode ? 2 : settings.carromPlayerCount, {
+          breakBy,
+          practiceMode,
+        }),
+        matchScores: [nextScores[0], nextScores[1]],
+        boardNumber: nextBoardNum,
+      };
+      carromMatchScoresRef.current = [nextScores[0], nextScores[1]];
+      setCarromMatchScores([nextScores[0], nextScores[1]]);
+      carromBoardNumberRef.current = nextBoardNum;
+      setCarromBoardNumber(nextBoardNum);
       carromRef.current = s;
       setCarromState(s);
+      if (practiceMode) {
+        showBanner({ text: 'Practice Mode — shoot freely!', tone: 'gold' });
+      } else {
+        const winnerName = breakBy === 0 ? 'White' : 'Black';
+        showBanner({
+          text:
+            options?.breakBy !== undefined
+              ? `Board ${nextBoardNum} — ${winnerName} breaks first`
+              : `Toss won by ${winnerName} — breaks first!`,
+          tone: 'gold',
+        });
+      }
       return s;
     },
+    [showBanner]
+  );
+
+  const computeCarromMatchWinner = useCallback(
+    (
+      scores: [number, number],
+      boardNum: number,
+      boardWinner: PlayerSlot | 'draw' | null
+    ): PlayerSlot | 'draw' | null => {
+      if (boardWinner === null) return null;
+      if (scores[0] >= 25) return 0;
+      if (scores[1] >= 25) return 1;
+      if (boardNum >= 8) {
+        if (scores[0] > scores[1]) return 0;
+        if (scores[1] > scores[0]) return 1;
+        return 'draw';
+      }
+      return null;
+    },
     []
+  );
+
+  const performAuthoritativeRematch = useCallback(
+    (curLobby: LobbyState) => {
+      const curCarrom = carromRef.current;
+      if (curLobby.gameId === 'carrom' && curCarrom.practiceMode) {
+        const fresh = initializeGameState('carrom', curLobby.settings, {
+          practiceMode: true,
+        });
+        const nextLobby: LobbyState = {
+          ...curLobby,
+          screen: 'PLAYING',
+          matchNumber: curLobby.matchNumber + 1,
+        };
+        commitLobby(nextLobby);
+        broadcastGameState('carrom', fresh);
+        return;
+      }
+
+      let options:
+        | {
+            breakBy?: PlayerSlot;
+            matchScores?: [number, number];
+            boardNumber?: number;
+          }
+        | undefined;
+
+      if (
+        curLobby.gameId === 'carrom' &&
+        curLobby.settings.carromMatchMode === 'match25' &&
+        curCarrom.winner !== null
+      ) {
+        const curScores = carromMatchScoresRef.current;
+        const curBoard = carromBoardNumberRef.current;
+        const matchDone = computeCarromMatchWinner(curScores, curBoard, curCarrom.winner) !== null;
+        if (!matchDone) {
+          const nextBreakBy: PlayerSlot = curCarrom.breakBy === 0 ? 1 : 0;
+          options = {
+            breakBy: nextBreakBy,
+            matchScores: [curScores[0], curScores[1]],
+            boardNumber: curBoard + 1,
+          };
+        } else {
+          options = { matchScores: [0, 0], boardNumber: 1 };
+        }
+      } else if (curLobby.gameId === 'carrom') {
+        options = { matchScores: [0, 0], boardNumber: 1 };
+      }
+
+      const fresh = initializeGameState(curLobby.gameId, curLobby.settings, options);
+      const nextLobby: LobbyState = {
+        ...curLobby,
+        screen: 'PLAYING',
+        matchNumber: curLobby.matchNumber + 1,
+      };
+      commitLobby(nextLobby);
+      broadcastGameState(curLobby.gameId, fresh);
+    },
+    [broadcastGameState, commitLobby, computeCarromMatchWinner, initializeGameState]
   );
 
   // Authoritative helper: add a user into first open seat (or spectators if full)
@@ -642,9 +765,7 @@ export default function App() {
           return;
         }
         if (payload.type === 'REQ_REMATCH') {
-          const fresh = initializeGameState(curLobby.gameId, curLobby.settings);
-          commitLobby({ ...curLobby, matchNumber: curLobby.matchNumber + 1, screen: 'PLAYING' });
-          broadcastGameState(curLobby.gameId, fresh);
+          performAuthoritativeRematch(curLobby);
           return;
         }
         return;
@@ -702,10 +823,19 @@ export default function App() {
 
       if (payload.type === 'STATE_SYNC' || payload.type === 'CARROM_SYNC') {
         if (payload.type === 'CARROM_SYNC') {
-          carromRef.current = payload.state;
-          setCarromState(payload.state);
+          const s = payload.state;
+          carromRef.current = s;
+          setCarromState(s);
           setCarromPendingShot(null);
-          if (payload.state.winner !== null) {
+          if (s.matchScores) {
+            carromMatchScoresRef.current = [s.matchScores[0], s.matchScores[1]];
+            setCarromMatchScores([s.matchScores[0], s.matchScores[1]]);
+          }
+          if (s.boardNumber) {
+            carromBoardNumberRef.current = s.boardNumber;
+            setCarromBoardNumber(s.boardNumber);
+          }
+          if (s.winner !== null && !s.practiceMode) {
             sound.playWin();
             haptic([20, 30, 20]);
           }
@@ -731,6 +861,14 @@ export default function App() {
           carromRef.current = s;
           setCarromState(s);
           setCarromPendingShot(null);
+          if (s.matchScores) {
+            carromMatchScoresRef.current = [s.matchScores[0], s.matchScores[1]];
+            setCarromMatchScores([s.matchScores[0], s.matchScores[1]]);
+          }
+          if (s.boardNumber) {
+            carromBoardNumberRef.current = s.boardNumber;
+            setCarromBoardNumber(s.boardNumber);
+          }
         }
         return;
       }
@@ -783,9 +921,9 @@ export default function App() {
       commitGuti16Move,
       commitGuti3Move,
       commitLobby,
-      initializeGameState,
       joinedRoom,
       launchCarromShot,
+      performAuthoritativeRematch,
       removeUserFromLobby,
       showBanner,
     ]
@@ -961,7 +1099,9 @@ export default function App() {
     }
 
     if (activeGameId === 'carrom') {
-      if (carromState.winner !== null || carromState.phase !== 'aim') return;
+      if (carromState.winner !== null || carromState.phase !== 'aim' || carromState.practiceMode) {
+        return;
+      }
       botTimerRef.current = window.setTimeout(() => {
         const shot = chooseCarromBotShot(
           carromRef.current,
@@ -990,6 +1130,7 @@ export default function App() {
     carromState.phase,
     carromState.shotCount,
     carromState.winner,
+    carromState.practiceMode,
     commitGuti3Move,
     commitGuti16Move,
     commitGuti16EndChain,
@@ -1004,6 +1145,8 @@ export default function App() {
       ? guti3State.winner
       : activeGameId === 'guti16'
       ? guti16State.winner
+      : carromState.practiceMode
+      ? null
       : carromState.winner;
 
   useEffect(() => {
@@ -1040,7 +1183,7 @@ export default function App() {
     lobby.settings.turnTimerEnabled &&
     activeMatchWinner === null &&
     currentSeatInfo.kind === 'human' &&
-    (activeGameId !== 'carrom' || carromState.phase === 'aim');
+    (activeGameId !== 'carrom' || (carromState.phase === 'aim' && !carromState.practiceMode));
 
   useEffect(() => {
     if (!turnTimerRunning) {
@@ -1174,6 +1317,10 @@ export default function App() {
     playModeRef.current = 'friends';
     setPlayMode('friends');
     setSeriesWins([0, 0]);
+    setCarromMatchScores([0, 0]);
+    setCarromBoardNumber(1);
+    carromMatchScoresRef.current = [0, 0];
+    carromBoardNumberRef.current = 1;
     lastScoredMatchRef.current = null;
     const ownerId = meId ?? f4tSdk.getOwnerId();
     const settings = {
@@ -1203,6 +1350,10 @@ export default function App() {
     playModeRef.current = 'solo';
     setPlayMode('solo');
     setSeriesWins([0, 0]);
+    setCarromMatchScores([0, 0]);
+    setCarromBoardNumber(1);
+    carromMatchScoresRef.current = [0, 0];
+    carromBoardNumberRef.current = 1;
     lastScoredMatchRef.current = null;
     const uid = meId ?? 'local-player';
     const settings: RoomSettings = {
@@ -1234,6 +1385,10 @@ export default function App() {
     playModeRef.current = 'local';
     setPlayMode('local');
     setSeriesWins([0, 0]);
+    setCarromMatchScores([0, 0]);
+    setCarromBoardNumber(1);
+    carromMatchScoresRef.current = [0, 0];
+    carromBoardNumberRef.current = 1;
     lastScoredMatchRef.current = null;
     const settings: RoomSettings = { ...createDefaultSettings(), carromPlayerCount: 2 };
     const nextLobby: LobbyState = {
@@ -1251,6 +1406,41 @@ export default function App() {
       matchNumber: 1,
     };
     initializeGameState(gameId, settings);
+    lobbyRef.current = nextLobby;
+    setLobby(nextLobby);
+    setJoinedRoom(true);
+  };
+
+  const handleStartPractice = () => {
+    playModeRef.current = 'solo';
+    setPlayMode('solo');
+    setSeriesWins([0, 0]);
+    setCarromMatchScores([0, 0]);
+    setCarromBoardNumber(1);
+    carromMatchScoresRef.current = [0, 0];
+    carromBoardNumberRef.current = 1;
+    lastScoredMatchRef.current = null;
+    const uid = meId ?? 'local-player';
+    const settings: RoomSettings = {
+      ...createDefaultSettings(),
+      carromPlayerCount: 2,
+      turnTimerEnabled: false,
+    };
+    const nextLobby: LobbyState = {
+      active: true,
+      ownerId: uid,
+      gameId: 'carrom',
+      screen: 'PLAYING',
+      seats: [
+        { slot: 0, kind: 'human', userId: uid },
+        { slot: 1, kind: 'empty' },
+      ],
+      spectatorIds: [],
+      settings,
+      kickedUntil: {},
+      matchNumber: 1,
+    };
+    initializeGameState('carrom', settings, { practiceMode: true });
     lobbyRef.current = nextLobby;
     setLobby(nextLobby);
     setJoinedRoom(true);
@@ -1283,6 +1473,10 @@ export default function App() {
     setJoinedRoom(false);
     setCarromPendingShot(null);
     setSeriesWins([0, 0]);
+    setCarromMatchScores([0, 0]);
+    setCarromBoardNumber(1);
+    carromMatchScoresRef.current = [0, 0];
+    carromBoardNumberRef.current = 1;
     lastScoredMatchRef.current = null;
     guti3HistoryRef.current = [];
     guti16HistoryRef.current = [];
@@ -1293,6 +1487,10 @@ export default function App() {
   const handleSelectGame = (gameId: GameId) => {
     if (!isHost) return;
     setSeriesWins([0, 0]);
+    setCarromMatchScores([0, 0]);
+    setCarromBoardNumber(1);
+    carromMatchScoresRef.current = [0, 0];
+    carromBoardNumberRef.current = 1;
     lastScoredMatchRef.current = null;
     const desiredCount: 2 | 4 = gameId === 'carrom' ? lobby.settings.carromPlayerCount : 2;
     const nextSeats = makeEmptySeats(desiredCount);
@@ -1403,7 +1601,10 @@ export default function App() {
     const requiredCount = lobby.gameId === 'carrom' ? lobby.settings.carromPlayerCount : 2;
     const allFilled = lobby.seats.slice(0, requiredCount).every((s) => s.kind !== 'empty');
     if (!allFilled) return;
-    const fresh = initializeGameState(lobby.gameId, lobby.settings);
+    const fresh = initializeGameState(lobby.gameId, lobby.settings, {
+      matchScores: [0, 0],
+      boardNumber: 1,
+    });
     const nextLobby: LobbyState = {
       ...lobby,
       screen: 'PLAYING',
@@ -1419,14 +1620,7 @@ export default function App() {
       if (ownerId) f4tSdk.sendTo(ownerId, { type: 'REQ_REMATCH' }, 'TCP');
       return;
     }
-    const fresh = initializeGameState(lobby.gameId, lobby.settings);
-    const nextLobby: LobbyState = {
-      ...lobby,
-      screen: 'PLAYING',
-      matchNumber: lobby.matchNumber + 1,
-    };
-    commitLobby(nextLobby);
-    broadcastGameState(lobby.gameId, fresh);
+    performAuthoritativeRematch(lobby);
   };
 
   const handleBackToLobby = () => {
@@ -1514,7 +1708,30 @@ export default function App() {
         return;
       }
 
-      const resolved = resolveCarromShotEnd(finalSim, telemetry);
+      const resolved = resolveCarromShotEnd(finalSim, telemetry, carromMatchScoresRef.current);
+      let nextScores: [number, number] = [
+        carromMatchScoresRef.current[0],
+        carromMatchScoresRef.current[1],
+      ];
+      const curBoardNum = carromBoardNumberRef.current;
+
+      if (
+        !resolved.practiceMode &&
+        (resolved.winner === 0 || resolved.winner === 1) &&
+        resolved.lastBoardBreakdown &&
+        lobbyRef.current.settings.carromMatchMode === 'match25'
+      ) {
+        nextScores =
+          resolved.winner === 0
+            ? [nextScores[0] + resolved.lastBoardBreakdown.totalPoints, nextScores[1]]
+            : [nextScores[0], nextScores[1] + resolved.lastBoardBreakdown.totalPoints];
+        carromMatchScoresRef.current = nextScores;
+        setCarromMatchScores(nextScores);
+      }
+
+      resolved.matchScores = [nextScores[0], nextScores[1]];
+      resolved.boardNumber = curBoardNum;
+
       carromRef.current = resolved;
       setCarromState(resolved);
       setCarromPendingShot(null);
@@ -1531,7 +1748,7 @@ export default function App() {
         });
       }
 
-      if (resolved.winner !== null) {
+      if (resolved.winner !== null && !resolved.practiceMode) {
         sound.playWin();
         haptic([20, 30, 20]);
       }
@@ -1555,7 +1772,18 @@ export default function App() {
       ? guti3State.winner
       : activeGameId === 'guti16'
       ? guti16State.winner
+      : carromState.practiceMode
+      ? null
       : carromState.winner;
+
+  const isCarromMatch25 =
+    activeGameId === 'carrom' &&
+    lobby.settings.carromMatchMode === 'match25' &&
+    !carromState.practiceMode;
+
+  const carromMatchWinner: PlayerSlot | 'draw' | null = isCarromMatch25
+    ? computeCarromMatchWinner(carromMatchScores, carromBoardNumber, carromState.winner)
+    : null;
 
   const resultSummary =
     activeGameId === 'guti3'
@@ -1568,6 +1796,10 @@ export default function App() {
         : guti16State.winReason === 'captured_all'
         ? 'Captured all 16 opponent beads!'
         : 'Left the opponent with zero legal moves!'
+      : carromMatchWinner !== null
+      ? carromMatchWinner === 'draw'
+        ? `8 boards complete — tied ${carromMatchScores[0]}–${carromMatchScores[1]}.`
+        : `${carromMatchWinner === 0 ? 'White' : 'Black'} wins the match (${carromMatchScores[0]}–${carromMatchScores[1]})!`
       : 'Cleared all 9 coins with the Red Queen decided!';
 
   const getFallbackSeatName = (slot: PlayerSlot): string => {
@@ -1627,6 +1859,24 @@ export default function App() {
 
   const matchHud =
     effectiveScreen === 'PLAYING' ? (
+      activeGameId === 'carrom' && carromState.practiceMode ? (
+        <div className="flex items-center justify-center gap-2 min-w-0">
+          <span className="h-7 px-3 rounded-full bg-[#17473a] border border-[#e8b838] text-[11px] font-bold text-[#e8b838] inline-flex items-center gap-1.5 whitespace-nowrap">
+            Practice Mode
+          </span>
+          <span className="text-[11px] font-bold text-[#d6e4dc] tabular-nums whitespace-nowrap">
+            W {carromState.pocketedWhite}/9 · B {carromState.pocketedBlack}/9
+          </span>
+          <button
+            type="button"
+            onClick={handleRematch}
+            className="h-7 px-2.5 rounded-lg bg-[#11352c] border border-[#2c6b5a] text-[#f4f1e8] hover:border-[#e8b838] hover:text-[#e8b838] text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer transition"
+          >
+            <RotateCcw className="w-3 h-3" />
+            Reset Rack
+          </button>
+        </div>
+      ) : (
       <div className="flex items-center justify-center gap-1 sm:gap-1.5 min-w-0">
         {/* Seat 0 slim pill */}
         <div
@@ -1681,6 +1931,14 @@ export default function App() {
                 : `${carromState.pocketedWhite}/9`}
             </span>
           )}
+          {activeGameId === 'carrom' && (carromState.dueCount?.[0] ?? 0) > 0 && (
+            <span
+              title="Unpaid foul Due coin(s) owed by White"
+              className="text-[9px] font-bold text-[#fecaca] bg-[#5c1f1c] border border-[#b91c1c] rounded px-1 leading-[14px] whitespace-nowrap tabular-nums"
+            >
+              Due:{carromState.dueCount?.[0]}
+            </span>
+          )}
           <span
             className="w-2 h-2 rounded-full bg-[#f4e4bd] border border-[#8b6b23] shrink-0"
             aria-hidden="true"
@@ -1689,12 +1947,32 @@ export default function App() {
 
         {/* Center score, optional Carrom Q badge & tiny quick icons */}
         <div className="flex items-center gap-1 shrink-0 px-0.5">
-          <span
-            className="text-[11px] sm:text-xs font-bold text-[#e8b838] tabular-nums whitespace-nowrap px-0.5"
-            title="Series score"
-          >
-            {seriesWins[0]}–{seriesWins[1]}
-          </span>
+          {isCarromMatch25 ? (
+            <span
+              className="text-[11px] sm:text-xs font-bold text-[#e8b838] tabular-nums whitespace-nowrap px-0.5 inline-flex items-center gap-1"
+              title={`Board ${carromBoardNumber} of 8 · Match to 25 points`}
+            >
+              <span>{carromMatchScores[0]}–{carromMatchScores[1]}</span>
+              <span className="text-[9px] font-semibold text-[#9fc0b2]">
+                B{carromBoardNumber}
+              </span>
+            </span>
+          ) : (
+            <span
+              className="text-[11px] sm:text-xs font-bold text-[#e8b838] tabular-nums whitespace-nowrap px-0.5"
+              title="Series score"
+            >
+              {seriesWins[0]}–{seriesWins[1]}
+            </span>
+          )}
+          {activeGameId === 'carrom' && carromState.isBreakShot && (
+            <span
+              title="Break shot: potting any coin keeps your turn"
+              className="text-[9px] font-bold text-[#fde047] bg-[#362b0c] border border-[#a88635] rounded px-1 leading-[14px] whitespace-nowrap"
+            >
+              Break
+            </span>
+          )}
           {turnTimerRunning && (
             <span
               className={`text-[10px] font-bold tabular-nums ${
@@ -1710,12 +1988,12 @@ export default function App() {
                 carromState.queenStatus === 'on_board'
                   ? 'Queen on board'
                   : carromState.queenStatus === 'pending_0'
-                  ? 'Cover Queen (Seat 1)'
+                  ? 'Cover Queen (White)'
                   : carromState.queenStatus === 'pending_1'
-                  ? 'Cover Queen (Seat 2)'
+                  ? 'Cover Queen (Black)'
                   : carromState.queenStatus === 'covered_0'
-                  ? 'Queen covered by Seat 1'
-                  : 'Queen covered by Seat 2'
+                  ? 'Queen covered by White'
+                  : 'Queen covered by Black'
               }
               className={`inline-flex items-center gap-0.5 h-5 px-1 rounded border text-[9px] font-bold leading-none shrink-0 ${
                 carromState.queenStatus.startsWith('pending')
@@ -1772,6 +2050,14 @@ export default function App() {
             }`}
             aria-hidden="true"
           />
+          {activeGameId === 'carrom' && (carromState.dueCount?.[1] ?? 0) > 0 && (
+            <span
+              title="Unpaid foul Due coin(s) owed by Black"
+              className="text-[9px] font-bold text-[#fecaca] bg-[#5c1f1c] border border-[#b91c1c] rounded px-1 leading-[14px] whitespace-nowrap tabular-nums"
+            >
+              Due:{carromState.dueCount?.[1]}
+            </span>
+          )}
           {activeGameId !== 'guti3' && (
             <span className="text-[10px] font-bold text-[#9fc0b2] tabular-nums shrink-0">
               {activeGameId === 'guti16'
@@ -1817,6 +2103,7 @@ export default function App() {
           </div>
         </div>
       </div>
+      )
     ) : null;
 
   return (
@@ -2142,27 +2429,41 @@ export default function App() {
                                     + Create Match
                                   </button>
                                 ) : (
-                                  <div className="flex gap-2">
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleStartSolo(id);
-                                      }}
-                                      className="flex-1 min-h-[44px] px-3 rounded-xl bg-[#e8b838] text-[#161512] font-bold text-xs sm:text-sm hover:brightness-105 transition whitespace-nowrap cursor-pointer"
-                                    >
-                                      vs Bot
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleStartLocal2P(id);
-                                      }}
-                                      className="flex-1 min-h-[44px] px-3 rounded-xl bg-[#17463a] border border-[#2b6b5a] text-[#f4f1e8] font-semibold text-xs sm:text-sm hover:bg-[#1f594a] transition whitespace-nowrap cursor-pointer"
-                                    >
-                                      Local 2P
-                                    </button>
+                                  <div className="flex flex-col gap-2">
+                                    <div className="flex gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleStartSolo(id);
+                                        }}
+                                        className="flex-1 min-h-[44px] px-3 rounded-xl bg-[#e8b838] text-[#161512] font-bold text-xs sm:text-sm hover:brightness-105 transition whitespace-nowrap cursor-pointer"
+                                      >
+                                        vs Bot
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleStartLocal2P(id);
+                                        }}
+                                        className="flex-1 min-h-[44px] px-3 rounded-xl bg-[#17463a] border border-[#2b6b5a] text-[#f4f1e8] font-semibold text-xs sm:text-sm hover:bg-[#1f594a] transition whitespace-nowrap cursor-pointer"
+                                      >
+                                        Local 2P
+                                      </button>
+                                    </div>
+                                    {id === 'carrom' && (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleStartPractice();
+                                        }}
+                                        className="w-full min-h-[36px] px-3 rounded-xl bg-[#0b2720] border border-[#225446] text-[#b4cabf] font-semibold text-xs hover:text-[#f4f1e8] hover:border-[#e8b838] transition whitespace-nowrap cursor-pointer"
+                                      >
+                                        Practice Mode
+                                      </button>
+                                    )}
                                   </div>
                                 )}
                               </div>
@@ -2196,6 +2497,7 @@ export default function App() {
           onRemoveBot={handleRemoveBot}
           onKick={handleKick}
           onStart={handleStartMatch}
+          onStartPractice={handleStartPractice}
           onCloseRoom={handleCloseRoom}
           onLeaveRoom={handleLeaveRoom}
         />
@@ -2283,6 +2585,18 @@ export default function App() {
           inFree4Talk={inFree4Talk && playMode === 'friends'}
           canRematch={isHost || playMode !== 'friends'}
           seriesScore={seriesWins}
+          carromMatchMode={lobby.settings.carromMatchMode}
+          carromMatchScores={carromMatchScores}
+          carromBoardNumber={carromBoardNumber}
+          carromBoardBreakdown={carromState.lastBoardBreakdown}
+          carromMatchWinner={carromMatchWinner}
+          rematchLabel={
+            isCarromMatch25
+              ? carromMatchWinner === null
+                ? 'Next Board'
+                : 'New Match'
+              : 'Play Again'
+          }
           backLabel={playMode === 'friends' && inFree4Talk && !isRoomOwner ? 'Leave Table' : 'Back to Lobby'}
           onRematch={handleRematch}
           onBackToLobby={handleBackToLobby}

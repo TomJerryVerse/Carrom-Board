@@ -1,6 +1,6 @@
 import React from 'react';
 import { RotateCcw, Trophy } from 'lucide-react';
-import type { GameId, PlayerSlot, SeatInfo } from '../types/game';
+import type { CarromState, GameId, PlayerSlot, SeatInfo } from '../types/game';
 import { GAME_META } from '../types/game';
 import { F4TAvatar, F4TName } from './F4TIdentity';
 
@@ -12,6 +12,12 @@ interface ResultModalProps {
   inFree4Talk: boolean;
   canRematch: boolean;
   seriesScore?: [number, number];
+  carromMatchMode?: 'match25' | 'single';
+  carromMatchScores?: [number, number];
+  carromBoardNumber?: number;
+  carromBoardBreakdown?: CarromState['lastBoardBreakdown'];
+  carromMatchWinner?: PlayerSlot | 'draw' | null;
+  rematchLabel?: string;
   backLabel?: string;
   onRematch: () => void;
   onBackToLobby: () => void;
@@ -42,22 +48,34 @@ export const ResultModal: React.FC<ResultModalProps> = ({
   inFree4Talk,
   canRematch,
   seriesScore,
+  carromMatchMode,
+  carromMatchScores,
+  carromBoardNumber,
+  carromBoardBreakdown,
+  carromMatchWinner,
+  rematchLabel,
   backLabel = 'Back to Lobby',
   onRematch,
   onBackToLobby,
 }) => {
-  const winningSeat = winner === 'draw' ? null : seats[winner];
+  const isCarromMatch25 = gameId === 'carrom' && carromMatchMode === 'match25';
+  const matchDecided =
+    isCarromMatch25 && carromMatchWinner !== null && carromMatchWinner !== undefined;
+  const displayWinner: PlayerSlot | 'draw' = matchDecided ? carromMatchWinner! : winner;
+  const winningSeat = displayWinner === 'draw' ? null : seats[displayWinner];
   const isTeamMode = gameId === 'carrom' && seats.length === 4;
   const winningTeamSeats =
-    winner === 'draw'
+    displayWinner === 'draw'
       ? []
       : isTeamMode
-      ? winner === 0
+      ? displayWinner === 0
         ? [seats[0], seats[2]]
         : [seats[1], seats[3]]
       : winningSeat
       ? [winningSeat]
       : [];
+  const effectiveRematchLabel =
+    rematchLabel ?? (isCarromMatch25 && !matchDecided ? 'Next Board' : 'Play Again');
 
   return (
     <div
@@ -104,10 +122,15 @@ export const ResultModal: React.FC<ResultModalProps> = ({
         </div>
 
         <div className="font-f4t text-xs font-semibold text-[#b4cabf]">
-          {GAME_META[gameId].title} · Match Complete
+          {GAME_META[gameId].title} ·{' '}
+          {isCarromMatch25
+            ? matchDecided
+              ? 'Match Complete'
+              : `Board ${carromBoardNumber ?? 1} of 8`
+            : 'Match Complete'}
         </div>
 
-        {winner === 'draw' ? (
+        {displayWinner === 'draw' ? (
           <h2 className="font-f4t text-2xl font-bold text-[#f4f1e8]">
             Match Drawn
           </h2>
@@ -128,7 +151,8 @@ export const ResultModal: React.FC<ResultModalProps> = ({
               )}
             </div>
             <h2 className="font-f4t text-xl font-bold text-[#e8b838]">
-              {winner === 0 ? 'Team White wins!' : 'Team Black wins!'}
+              {displayWinner === 0 ? 'Team White wins!' : 'Team Black wins!'}
+              {matchDecided ? ' (Champion)' : ''}
             </h2>
           </div>
         ) : (
@@ -146,7 +170,7 @@ export const ResultModal: React.FC<ResultModalProps> = ({
                 fallbackLabel={
                   winningSeat?.kind === 'bot'
                     ? 'Bot'
-                    : winner === 0
+                    : displayWinner === 0
                     ? 'Seat 1'
                     : 'Seat 2'
                 }
@@ -160,7 +184,7 @@ export const ResultModal: React.FC<ResultModalProps> = ({
                 textAlign="right"
               />
               <span className="inline-flex h-[26px] items-center leading-[26px] text-[#f4f1e8]">
-                wins!
+                wins{matchDecided ? ' match!' : '!'}
               </span>
             </div>
           </div>
@@ -170,10 +194,50 @@ export const ResultModal: React.FC<ResultModalProps> = ({
           {summaryText}
         </p>
 
-        {seriesScore && (seriesScore[0] > 0 || seriesScore[1] > 0) && (
-          <div className="font-f4t text-xs font-bold text-[#e8b838] bg-[#0b2720] border border-[#24594a] px-3 py-1 rounded-lg tabular-nums">
-            Series {seriesScore[0]} – {seriesScore[1]}
+        {gameId === 'carrom' && carromBoardBreakdown && (
+          <div className="w-full rounded-xl bg-[#0b2720] border border-[#24594a] px-3.5 py-2.5 flex flex-col gap-1.5 text-xs">
+            <div className="flex items-center justify-between text-[#d6e4dc]">
+              <span>Opponent coins left</span>
+              <span className="font-bold tabular-nums text-[#f4f1e8]">
+                +{carromBoardBreakdown.coinPoints}
+              </span>
+            </div>
+            {(carromBoardBreakdown.queenBonus > 0 || carromBoardBreakdown.queenCappedAt21) && (
+              <div className="flex items-center justify-between text-[#d6e4dc]">
+                <span>
+                  {carromBoardBreakdown.queenCappedAt21
+                    ? 'Queen bonus skipped (≥21 pts)'
+                    : 'Red Queen covered'}
+                </span>
+                <span
+                  className={`font-bold tabular-nums ${
+                    carromBoardBreakdown.queenBonus > 0 ? 'text-[#fde047]' : 'text-[#9abcb0]'
+                  }`}
+                >
+                  {carromBoardBreakdown.queenBonus > 0
+                    ? `+${carromBoardBreakdown.queenBonus}`
+                    : '+0'}
+                </span>
+              </div>
+            )}
+            <div className="flex items-center justify-between pt-1 border-t border-[#1e4b3e] text-[#e8b838] font-bold">
+              <span>Board points ({carromBoardBreakdown.winner === 0 ? 'White' : 'Black'})</span>
+              <span className="tabular-nums">+{carromBoardBreakdown.totalPoints} pts</span>
+            </div>
           </div>
+        )}
+
+        {isCarromMatch25 && carromMatchScores ? (
+          <div className="font-f4t text-xs font-bold text-[#e8b838] bg-[#0b2720] border border-[#24594a] px-3 py-1 rounded-lg tabular-nums">
+            Board {carromBoardNumber ?? 1}/8 · Match {carromMatchScores[0]} – {carromMatchScores[1]} (to 25)
+          </div>
+        ) : (
+          seriesScore &&
+          (seriesScore[0] > 0 || seriesScore[1] > 0) && (
+            <div className="font-f4t text-xs font-bold text-[#e8b838] bg-[#0b2720] border border-[#24594a] px-3 py-1 rounded-lg tabular-nums">
+              Series {seriesScore[0]} – {seriesScore[1]}
+            </div>
+          )
         )}
 
         <div className="w-full flex flex-col sm:flex-row gap-2.5 pt-2">
@@ -184,7 +248,7 @@ export const ResultModal: React.FC<ResultModalProps> = ({
               className="font-f4t flex-1 min-h-[44px] px-4 rounded-xl bg-[#e8b838] text-[#161512] font-bold text-sm hover:brightness-105 transition whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <RotateCcw className="w-4 h-4" />
-              Play Again
+              {effectiveRematchLabel}
             </button>
           )}
           <button

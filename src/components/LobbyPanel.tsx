@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Bot, Play, Settings2, UserMinus, UserPlus, Users, X } from 'lucide-react';
+import { Bot, Play, Settings2, Target, UserMinus, UserPlus, Users, X } from 'lucide-react';
 import {
   GAME_META,
   teamOfSeat,
@@ -28,6 +28,7 @@ interface LobbyPanelProps {
   onRemoveBot: (slot: SeatIndex) => void;
   onKick: (userId: string) => void;
   onStart: () => void;
+  onStartPractice: () => void;
   onCloseRoom: () => void;
   onLeaveRoom: () => void;
 }
@@ -49,6 +50,7 @@ export const LobbyPanel: React.FC<LobbyPanelProps> = ({
   onRemoveBot,
   onKick,
   onStart,
+  onStartPractice,
   onCloseRoom,
   onLeaveRoom,
 }) => {
@@ -345,16 +347,30 @@ export const LobbyPanel: React.FC<LobbyPanelProps> = ({
           </div>
         )}
 
-        {/* Quick Fill Bots for 4P Carrom */}
-        {isOwner && playerCount === 4 && openCount >= 2 && (
-          <button
-            type="button"
-            onClick={onFillBots}
-            className="font-f4t h-8 px-3.5 rounded-lg bg-[#0a231d] border border-[#2a6251] text-[#b4cabf] text-xs font-semibold hover:text-[#f4f1e8] hover:border-[#34c77b] transition inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Bot className="w-3.5 h-3.5 text-[#34c77b]" />
-            Fill {openCount} open {openCount === 1 ? 'seat' : 'seats'} with Bots
-          </button>
+        {/* Quick actions: Fill Bots (4P) & Solo Practice (Carrom) */}
+        {isOwner && ((playerCount === 4 && openCount >= 2) || isCarrom) && (
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {playerCount === 4 && openCount >= 2 && (
+              <button
+                type="button"
+                onClick={onFillBots}
+                className="font-f4t h-8 px-3.5 rounded-lg bg-[#0a231d] border border-[#2a6251] text-[#b4cabf] text-xs font-semibold hover:text-[#f4f1e8] hover:border-[#34c77b] transition inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Bot className="w-3.5 h-3.5 text-[#34c77b]" />
+                Fill {openCount} open {openCount === 1 ? 'seat' : 'seats'} with Bots
+              </button>
+            )}
+            {isCarrom && (
+              <button
+                type="button"
+                onClick={onStartPractice}
+                className="font-f4t h-8 px-3.5 rounded-lg bg-[#0a231d] border border-[#2a6251] text-[#b4cabf] text-xs font-semibold hover:text-[#f4f1e8] hover:border-[#e8b838] transition inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Target className="w-3.5 h-3.5 text-[#e8b838]" />
+                Practice
+              </button>
+            )}
+          </div>
         )}
 
         {/* Collapsible Room Settings */}
@@ -416,6 +432,44 @@ export const LobbyPanel: React.FC<LobbyPanelProps> = ({
                 ) : (
                   <span className="font-f4t text-xs font-bold text-[#f4f1e8]">
                     {lobby.settings.guti16ForcedCapture ? 'On' : 'Off'}
+                  </span>
+                )}
+              </div>
+            )}
+
+            {isCarrom && (
+              <div className="flex items-center gap-2">
+                <span className="font-f4t text-xs font-semibold text-[#b4cabf]">Format:</span>
+                {isOwner ? (
+                  <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[#061813]">
+                    <button
+                      type="button"
+                      onClick={() => onUpdateSettings({ carromMatchMode: 'match25' })}
+                      className={`font-f4t px-2.5 py-1 rounded-md text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+                        (lobby.settings.carromMatchMode ?? 'match25') === 'match25'
+                          ? 'bg-[#e8b838] text-[#161512]'
+                          : 'text-[#b4cabf] hover:text-[#f4f1e8]'
+                      }`}
+                    >
+                      25 Pts / 8 Boards
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onUpdateSettings({ carromMatchMode: 'single' })}
+                      className={`font-f4t px-2.5 py-1 rounded-md text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+                        lobby.settings.carromMatchMode === 'single'
+                          ? 'bg-[#e8b838] text-[#161512]'
+                          : 'text-[#b4cabf] hover:text-[#f4f1e8]'
+                      }`}
+                    >
+                      Single Board
+                    </button>
+                  </div>
+                ) : (
+                  <span className="font-f4t text-xs font-bold text-[#f4f1e8]">
+                    {lobby.settings.carromMatchMode === 'single'
+                      ? 'Single Board'
+                      : '25 Pts / 8 Boards'}
                   </span>
                 )}
               </div>

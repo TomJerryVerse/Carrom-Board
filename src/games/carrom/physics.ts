@@ -176,20 +176,27 @@ export function createInitialCoins(): CarromCoin[] {
   return coins;
 }
 
-export function createCarromState(playerCount: 2 | 4 = 2): CarromState {
+export function createCarromState(
+  playerCount: 2 | 4 = 2,
+  options?: { breakBy?: PlayerSlot; practiceMode?: boolean }
+): CarromState {
   const coins = createInitialCoins();
+  const breakBy: PlayerSlot = options?.practiceMode ? 0 : options?.breakBy ?? 0;
+  const startSeat: SeatIndex = breakBy;
+  const startSide = sideForSeat(startSeat, playerCount);
+  const startPos = baselinePointForNorm(0.5, startSide);
   return {
     coins,
     striker: {
-      x: CENTER,
-      y: BASELINE_Y_P0,
+      x: startPos.x,
+      y: startPos.y,
       vx: 0,
       vy: 0,
       pocketed: false,
     },
-    turn: 0,
+    turn: breakBy,
     playerCount,
-    activeSeat: 0,
+    activeSeat: startSeat,
     phase: 'aim',
     queenStatus: 'on_board',
     pocketedWhite: 0,
@@ -200,6 +207,11 @@ export function createCarromState(playerCount: 2 | 4 = 2): CarromState {
     winner: null,
     winReason: null,
     foulCount: [0, 0],
+    dueCount: [0, 0],
+    isBreakShot: !options?.practiceMode,
+    breakBy,
+    practiceMode: !!options?.practiceMode,
+    lastBoardBreakdown: null,
   };
 }
 
@@ -506,21 +518,50 @@ export function cloneCarromState(state: CarromState): CarromState {
     coins: state.coins.map((c) => ({ ...c })),
     striker: { ...state.striker },
     foulCount: [state.foulCount[0], state.foulCount[1]],
+    dueCount: state.dueCount ? [state.dueCount[0], state.dueCount[1]] : [0, 0],
+    matchScores: state.matchScores ? [state.matchScores[0], state.matchScores[1]] : undefined,
+    boardNumber: state.boardNumber,
+    lastBoardBreakdown: state.lastBoardBreakdown ? { ...state.lastBoardBreakdown } : null,
     lastEvent: state.lastEvent ? { ...state.lastEvent } : null,
   };
 }
 
 /**
- * Resolves official-inspired casual Carrom turn rules after a shot settles.
+ * Resolves full official Carrom rules after a shot settles:
+ * - Break shot (any coin potted keeps turn; striker potted is Foul + Due)
+ * - Own coin keeps turn; opponent coin only passes turn; own + opp keeps turn
+ * - Queen requires >=1 own coin pocketed first, then cover on next or same shot
+ * - Foul incurs +1 Due (returned immediately or deferred until next own pocket)
+ * - Cannot win with undecided Queen or unpaid Due
+ * - Official scoring: 1 pt per remaining opponent coin + 3 pt Queen bonus (< 21 pts)
  */
 export function resolveCarromShotEnd(
   rawState: CarromState,
-  telemetry: ShotTelemetry
+  telemetry: ShotTelemetry,
+  currentMatchScores?: [number, number]
 ): CarromState {
   const state = cloneCarromState(rawState);
+
+  // Free Practice Mode: reset striker cleanly, never switch turns or apply penalties
+  if (state.practiceMode) {
+    const whitePocketed = state.coins.filter((c) => c.color === 'white' && c.pocketed).length;
+    const blackPocketed = state.coins.filter((c) => c.color === 'black' && c.pocketed).length;
+    const queenPocketed = state.coins.some((c) => c.color === 'queen' && c.pocketed);
+    const nextPos = findClosestClearBaselinePos(0.5, 'south', state.coins);
+    state.pocketedWhite = whitePocketed;
+    state.pocketedBlack = blackPocketed;
+    state.queenStatus = queenPocketed ? 'covered_0' : 'on_board';
+    state.shotCount += 1;
+    state.phase = 'aim';
+    state.striker = { x: nextPos.x, y: nextPos.y, vx: 0, vy: 0, pocketed: false };
+    return state;
+  }
+
   const shooter = state.turn;
   const opp: PlayerSlot = shooter === 0 ? 1 : 0;
   const shooterColor: 'white' | 'black' = shooter === 0 ? 'white' : 'black';
+  const wasBreakShot = !!state.isBreakShot;
+  const dueCount: [number, number] = state.dueCount ? [state.dueCount[0], state.dueCount[1]] : [0, 0];
 
   const pocketedOwn = telemetry.pocketedIds.filter((id) =>
     id.startsWith(shooterColor === 'white' ? 'w' : 'b')
@@ -528,6 +569,11 @@ export function resolveCarromShotEnd(
   const pocketedOpp = telemetry.pocketedIds.filter((id) =>
     id.startsWith(shooterColor === 'white' ? 'b' : 'w')
   ).length;
+
+  // How many of shooter's own coins were ALREADY pocketed BEFORE this shot?
+  const ownPocketedNow = state.coins.filter((c) => c.color === shooterColor && c.pocketed).length;
+  const ownPocketedBefore = Math.max(0, ownPocketedNow - pocketedOwn);
+  const canClaimQueen = ownPocketedBefore >= 1 || pocketedOwn > 0;
 
   let queenStatus: QueenStatus = state.queenStatus;
   let keepTurn = false;
@@ -538,93 +584,151 @@ export function resolveCarromShotEnd(
     (shooter === 0 && queenStatus === 'pending_0') ||
     (shooter === 1 && queenStatus === 'pending_1');
 
-  // Striker foul penalty
+  // 1. Striker Foul Penalty (+1 Due)
   if (telemetry.pocketedStriker) {
     state.foulCount[shooter] += 1;
-    // Return Queen if it was pending or pocketed on a foul shot
+    dueCount[shooter] += 1;
+
+    // Return Queen immediately if pocketed on a foul or pending cover
     if (telemetry.pocketedQueen || wasPendingMine) {
       returnCoinToBoard(state.coins, 'queen');
       queenStatus = 'on_board';
     }
-    // Return one of shooter's pocketed coins as foul penalty
-    const returned = returnCoinToBoard(state.coins, shooterColor);
-    eventText = returned
-      ? 'Foul! Striker potted — 1 coin returned'
-      : 'Foul! Striker potted — turn lost';
-    eventTone = 'bad';
     keepTurn = false;
-  } else {
-    // No foul
-    if (telemetry.pocketedQueen) {
-      if (pocketedOwn > 0) {
-        queenStatus = shooter === 0 ? 'covered_0' : 'covered_1';
-        keepTurn = true;
-        eventText = 'Red Queen pocketed & covered!';
-        eventTone = 'queen';
-      } else {
-        queenStatus = shooter === 0 ? 'pending_0' : 'pending_1';
-        keepTurn = true;
-        eventText = 'Queen potted! Cover it with your coin';
-        eventTone = 'queen';
-      }
-    } else if (wasPendingMine) {
-      if (pocketedOwn > 0) {
-        queenStatus = shooter === 0 ? 'covered_0' : 'covered_1';
-        keepTurn = true;
-        eventText = 'Red Queen covered!';
-        eventTone = 'queen';
-      } else {
-        returnCoinToBoard(state.coins, 'queen');
-        queenStatus = 'on_board';
-        eventText = 'Queen returned to center';
-        eventTone = 'bad';
-        keepTurn = false;
-      }
+    eventTone = 'bad';
+  } else if (telemetry.pocketedQueen) {
+    // 2. Red Queen pocketed without foul
+    if (!canClaimQueen) {
+      // Rule 5.1: Must have at least 1 own coin pocketed first!
+      returnCoinToBoard(state.coins, 'queen');
+      queenStatus = 'on_board';
+      keepTurn = wasBreakShot && pocketedOpp > 0;
+      eventText = 'Queen returned — pocket 1 own coin first';
+      eventTone = 'queen';
     } else if (pocketedOwn > 0) {
+      // Rule 5.5 / 5.6: Same-shot own coin covers the Queen immediately!
+      queenStatus = shooter === 0 ? 'covered_0' : 'covered_1';
       keepTurn = true;
-      eventText =
-        pocketedOwn > 1
-          ? `Great shot! Pocketed ${pocketedOwn} coins`
-          : 'Pocketed your coin — shoot again!';
-      eventTone = 'good';
-    } else if (pocketedOpp > 0) {
-      eventText = 'Pocketed opponent coin — turn passes';
-      eventTone = 'neutral';
+      eventText = 'Red Queen pocketed & covered!';
+      eventTone = 'queen';
+    } else {
+      // Rule 5.2: Pending cover opportunity on next turn
+      queenStatus = shooter === 0 ? 'pending_0' : 'pending_1';
+      keepTurn = true;
+      eventText = 'Queen potted! Cover it with your coin';
+      eventTone = 'queen';
     }
+  } else if (wasPendingMine) {
+    // 3. Shooter had a pending Queen cover from the previous shot
+    if (pocketedOwn > 0) {
+      queenStatus = shooter === 0 ? 'covered_0' : 'covered_1';
+      keepTurn = true;
+      eventText = 'Red Queen covered!';
+      eventTone = 'queen';
+    } else {
+      // Failed to cover → Queen returns to center
+      returnCoinToBoard(state.coins, 'queen');
+      queenStatus = 'on_board';
+      keepTurn = false;
+      eventText = 'Cover missed — Queen returned to center';
+      eventTone = 'bad';
+    }
+  } else if (wasBreakShot && (pocketedOwn > 0 || pocketedOpp > 0)) {
+    // 4. Break Shot rule (Rule 8.3): any coin potted keeps the turn
+    keepTurn = true;
+    eventText =
+      pocketedOwn > 0
+        ? 'Great break! Shoot again'
+        : 'Coin potted on break — shoot again';
+    eventTone = 'good';
+  } else if (pocketedOwn > 0) {
+    // 5. Own coin potted (even if opponent coin also potted — Rule 4.5!)
+    keepTurn = true;
+    eventText =
+      pocketedOwn > 1
+        ? `Great shot! Pocketed ${pocketedOwn} coins`
+        : pocketedOpp > 0
+        ? 'Own & opponent coin potted — shoot again!'
+        : 'Pocketed your coin — shoot again!';
+    eventTone = 'good';
+  } else if (pocketedOpp > 0) {
+    // 6. Opponent coin only → turn passes (Rule 4.4)
+    keepTurn = false;
+    eventText = 'Opponent coin potted — turn passes';
+    eventTone = 'neutral';
+  }
+
+  // 7. Repay any pending Due coins owed by shooter (immediate or deferred from earlier foul!)
+  let repaidDue = 0;
+  while (dueCount[shooter] > 0) {
+    const returned = returnCoinToBoard(state.coins, shooterColor);
+    if (!returned) break;
+    dueCount[shooter] -= 1;
+    repaidDue += 1;
+  }
+
+  if (telemetry.pocketedStriker) {
+    eventText =
+      repaidDue > 0
+        ? `Foul! Striker potted — ${repaidDue} Due coin returned`
+        : `Foul! Striker potted — Due owed (${dueCount[shooter]})`;
+  } else if (repaidDue > 0) {
+    eventText = `${repaidDue} Due penalty coin returned to center`;
+    if (eventTone === 'neutral') eventTone = 'bad';
   }
 
   // Recompute counts directly from coins array (single source of truth)
   let whitePocketed = state.coins.filter((c) => c.color === 'white' && c.pocketed).length;
   let blackPocketed = state.coins.filter((c) => c.color === 'black' && c.pocketed).length;
 
-  // Classic rule: cannot win by clearing all 9 coins while Queen is still on board
+  // Rule 5.7 / 9.2: Cannot win by clearing all 9 coins while Queen is still undecided
   const queenDecided = queenStatus === 'covered_0' || queenStatus === 'covered_1';
   if (!queenDecided) {
     if (whitePocketed === 9 && shooter === 0) {
       returnCoinToBoard(state.coins, 'white');
       whitePocketed = 8;
-      eventText = 'Pocket the Red Queen before your last coin';
+      eventText = 'Pocket & cover the Red Queen before your last coin';
       eventTone = 'queen';
     }
     if (blackPocketed === 9 && shooter === 1) {
       returnCoinToBoard(state.coins, 'black');
       blackPocketed = 8;
-      eventText = 'Pocket the Red Queen before your last coin';
+      eventText = 'Pocket & cover the Red Queen before your last coin';
       eventTone = 'queen';
     }
   }
 
+  // Rule 9: Check board victory (all 9 coins + Queen decided + 0 unpaid Due!)
   let winner: PlayerSlot | 'draw' | null = null;
   let winReason: 'cleared' | null = null;
-  if (whitePocketed === 9 && queenDecided) {
+  let lastBoardBreakdown: CarromState['lastBoardBreakdown'] = null;
+
+  if (whitePocketed === 9 && queenDecided && dueCount[0] === 0) {
     winner = 0;
     winReason = 'cleared';
-    eventText = 'All White coins cleared!';
-    eventTone = 'good';
-  } else if (blackPocketed === 9 && queenDecided) {
+  } else if (blackPocketed === 9 && queenDecided && dueCount[1] === 0) {
     winner = 1;
     winReason = 'cleared';
-    eventText = 'All Black coins cleared!';
+  }
+
+  if (winner === 0 || winner === 1) {
+    const oppRemaining = winner === 0 ? 9 - blackPocketed : 9 - whitePocketed;
+    const winnerCoveredQueen =
+      (winner === 0 && queenStatus === 'covered_0') ||
+      (winner === 1 && queenStatus === 'covered_1');
+    const prevScore = currentMatchScores ? currentMatchScores[winner] : 0;
+    const queenCappedAt21 = winnerCoveredQueen && prevScore >= 21;
+    const queenBonus = winnerCoveredQueen && prevScore < 21 ? 3 : 0;
+    const totalPoints = oppRemaining + queenBonus;
+
+    lastBoardBreakdown = {
+      winner,
+      coinPoints: oppRemaining,
+      queenBonus,
+      queenCappedAt21,
+      totalPoints,
+    };
+    eventText = `${winner === 0 ? 'White' : 'Black'} wins the board (+${totalPoints} pts)!`;
     eventTone = 'good';
   }
 
@@ -648,6 +752,9 @@ export function resolveCarromShotEnd(
   state.phase = winner !== null ? 'gameover' : 'aim';
   state.winner = winner;
   state.winReason = winReason;
+  state.dueCount = dueCount;
+  state.isBreakShot = false;
+  state.lastBoardBreakdown = lastBoardBreakdown;
   state.shotCount += 1;
   state.striker = {
     x: nextPos.x,
