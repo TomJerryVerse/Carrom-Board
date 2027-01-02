@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  FREESTYLE_POINTS,
   type CarromCoin,
   type CarromState,
   type PlayerSlot,
@@ -60,7 +61,7 @@ interface CarromBoardProps {
   meId?: string | null;
   matchScores?: [number, number];
   boardNumber?: number;
-  matchMode?: 'match25' | 'single';
+  matchMode?: 'match25' | 'single' | 'freestyle';
   turnSecondsLeft?: number | null;
   turnTimerTotal?: number;
   aimGuideEnabled?: boolean;
@@ -1361,7 +1362,85 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
     powerPct > 78 ? 'bg-[#ef4444]' : powerPct > 45 ? 'bg-[#e8b838]' : 'bg-[#34c77b]';
 
   return (
-    <div className="flex flex-col items-center justify-center w-full h-full min-h-0 gap-2 sm:gap-2.5">
+    <div className="flex flex-col items-center justify-center w-full h-full min-h-0 gap-1.5 sm:gap-2">
+      {/* Freestyle coin point legend above the board */}
+      {(state.freestyleMode || matchMode === 'freestyle') && !state.practiceMode && (
+        <div
+          className="shrink-0 flex items-center justify-center gap-4 sm:gap-5 pt-0.5 select-none pointer-events-none"
+          aria-label={`Freestyle points: Red ${FREESTYLE_POINTS.queen}, White ${FREESTYLE_POINTS.white}, Black ${FREESTYLE_POINTS.black}`}
+        >
+          {[
+            {
+              label: FREESTYLE_POINTS.queen,
+              outer: '#991b1b',
+              hi: '#ff4d6d',
+              mid: '#dc2626',
+              lo: '#7f1d1d',
+              ring: 'rgba(255,220,220,0.45)',
+            },
+            {
+              label: FREESTYLE_POINTS.white,
+              outer: '#8c7a5b',
+              hi: '#fffaf0',
+              mid: '#ecdcc0',
+              lo: '#c4ab82',
+              ring: 'rgba(120,90,48,0.34)',
+            },
+            {
+              label: FREESTYLE_POINTS.black,
+              outer: '#09090b',
+              hi: '#6b7280',
+              mid: '#23262d',
+              lo: '#0b0d10',
+              ring: 'rgba(229,231,235,0.28)',
+            },
+          ].map((coin, idx) => (
+            <div key={idx} className="flex items-center gap-1.5">
+              <svg
+                viewBox="0 0 28 28"
+                className="w-6 h-6 sm:w-[26px] sm:h-[26px] drop-shadow-[0_2px_4px_rgba(0,0,0,0.5)] shrink-0"
+                aria-hidden="true"
+              >
+                <defs>
+                  <radialGradient id={`fs-coin-${idx}`} cx="34%" cy="30%" r="72%">
+                    <stop offset="0%" stopColor={coin.hi} />
+                    <stop offset="55%" stopColor={coin.mid} />
+                    <stop offset="100%" stopColor={coin.lo} />
+                  </radialGradient>
+                </defs>
+                <circle
+                  cx="14"
+                  cy="14"
+                  r="12"
+                  fill={`url(#fs-coin-${idx})`}
+                  stroke={coin.outer}
+                  strokeWidth="1.4"
+                />
+                <circle
+                  cx="14"
+                  cy="14"
+                  r="8.8"
+                  fill="none"
+                  stroke={coin.ring}
+                  strokeWidth="1.1"
+                />
+                <circle
+                  cx="14"
+                  cy="14"
+                  r="5.4"
+                  fill="none"
+                  stroke={coin.ring}
+                  strokeWidth="1"
+                />
+              </svg>
+              <span className="font-f4t text-[15px] sm:text-[17px] font-bold text-[#f4f1e8] tabular-nums leading-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)]">
+                {coin.label}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Padded board stage with strict 1:1 square sizing on every screen ratio */}
       <div className="flex-1 min-h-0 w-full flex items-center justify-center p-1 sm:p-2 [container-type:size]">
         <div className="relative w-[min(100cqw,100cqh,500px)] h-[min(100cqw,100cqh,500px)] aspect-square shrink-0 compact-board-wrap">
@@ -1387,9 +1466,9 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
         </div>
       </div>
 
-      {/* Clean Shot Console: slider + power meter */}
-      <div className="w-full max-w-[460px] px-3 py-2 rounded-2xl bg-[#0b2720]/90 border border-[#1f5042] shadow-[0_10px_28px_rgba(0,0,0,0.34)]">
-        <div className="flex items-center gap-2.5">
+      {/* Minimalist striker slider capsule */}
+      <div className="w-full max-w-[290px] sm:max-w-[330px] px-2.5 py-1 rounded-full bg-[#0b2720]/80 border border-[#1f5042]/80 shadow-[0_6px_18px_rgba(0,0,0,0.28)]">
+        <div className="flex items-center gap-2">
           <input
             type="range"
             min={0}
@@ -1401,16 +1480,18 @@ export const CarromBoard: React.FC<CarromBoardProps> = ({
             aria-label="Slide striker along baseline"
             className="carrom-slider flex-1 disabled:opacity-45"
           />
-          <div className="flex items-center gap-1.5 shrink-0 w-[92px]">
-            <div className="flex-1 h-2 rounded-full bg-[#071915] border border-[#24594a] overflow-hidden">
+          <div className="flex items-center gap-1 shrink-0">
+            <div className="w-9 h-1.5 rounded-full bg-[#071915] border border-[#24594a]/70 overflow-hidden">
               <div
                 className={`h-full transition-[width] duration-75 ${powerColor}`}
                 style={{ width: `${powerPct}%` }}
               />
             </div>
-            <span className="font-f4t text-[11px] font-bold text-[#e8b838] tabular-nums w-8 text-right">
-              {aimingCancelZone && dragRef.current.active ? 'Off' : powerPct > 0 ? `${powerPct}%` : '--'}
-            </span>
+            {(powerPct > 0 || (aimingCancelZone && dragRef.current.active)) && (
+              <span className="font-f4t text-[10px] font-bold text-[#e8b838] tabular-nums w-7 text-right leading-none">
+                {aimingCancelZone && dragRef.current.active ? 'Off' : `${powerPct}%`}
+              </span>
+            )}
           </div>
         </div>
       </div>

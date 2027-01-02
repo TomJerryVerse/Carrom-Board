@@ -303,11 +303,11 @@ export const LobbyPanel: React.FC<LobbyPanelProps> = ({
                   </button>
                 ))}
               </div>
-              <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#081f19] border border-[#1f4d41]">
+              <div className="inline-flex flex-wrap items-center justify-center gap-1 p-1 rounded-xl bg-[#081f19] border border-[#1f4d41]">
                 <button
                   type="button"
                   onClick={() => onUpdateSettings({ carromMatchMode: 'match25' })}
-                  className={`font-f4t h-8 px-3 rounded-lg text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+                  className={`font-f4t h-8 px-2.5 rounded-lg text-xs font-bold transition whitespace-nowrap cursor-pointer ${
                     (lobby.settings.carromMatchMode ?? 'match25') === 'match25'
                       ? 'bg-[#e8b838] text-[#161512]'
                       : 'text-[#9abcb0] hover:text-[#f4f1e8]'
@@ -318,7 +318,7 @@ export const LobbyPanel: React.FC<LobbyPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => onUpdateSettings({ carromMatchMode: 'single' })}
-                  className={`font-f4t h-8 px-3 rounded-lg text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+                  className={`font-f4t h-8 px-2.5 rounded-lg text-xs font-bold transition whitespace-nowrap cursor-pointer ${
                     lobby.settings.carromMatchMode === 'single'
                       ? 'bg-[#e8b838] text-[#161512]'
                       : 'text-[#9abcb0] hover:text-[#f4f1e8]'
@@ -326,7 +326,35 @@ export const LobbyPanel: React.FC<LobbyPanelProps> = ({
                 >
                   Single Board
                 </button>
+                <button
+                  type="button"
+                  onClick={() => onUpdateSettings({ carromMatchMode: 'freestyle' })}
+                  className={`font-f4t h-8 px-2.5 rounded-lg text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+                    lobby.settings.carromMatchMode === 'freestyle'
+                      ? 'bg-[#e8b838] text-[#161512]'
+                      : 'text-[#9abcb0] hover:text-[#f4f1e8]'
+                  }`}
+                >
+                  Freestyle
+                </button>
               </div>
+              {lobby.settings.carromMatchMode === 'freestyle' && (
+                <div className="font-f4t text-[11px] font-semibold text-[#e8d9b5] flex flex-wrap items-center justify-center gap-x-2.5 gap-y-0.5">
+                  <span className="inline-flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full bg-[#e11d48]" aria-hidden="true" />
+                    Red 50
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full bg-[#f5efe0] border border-[#7c715c]" aria-hidden="true" />
+                    White 20
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full bg-[#24262b] border border-[#9ca3af]" aria-hidden="true" />
+                    Black 10
+                  </span>
+                  <span className="text-[#e8b838] font-bold">First to 250</span>
+                </div>
+              )}
             </div>
           ) : (
             <div className="flex flex-wrap items-center justify-center gap-2">
@@ -336,6 +364,8 @@ export const LobbyPanel: React.FC<LobbyPanelProps> = ({
               <span className="font-f4t text-[11px] font-bold uppercase tracking-wider text-[#e8b838] px-2.5 py-1 rounded-lg bg-[#081f19] border border-[#1f4d41]">
                 {lobby.settings.carromMatchMode === 'single'
                   ? 'Single Board'
+                  : lobby.settings.carromMatchMode === 'freestyle'
+                  ? 'Freestyle · 250 Pts'
                   : '25 Pts / 8 Boards'}
               </span>
             </div>

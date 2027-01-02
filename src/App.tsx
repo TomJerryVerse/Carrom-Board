@@ -10,7 +10,9 @@ import {
   Clock,
   Crosshair,
   Eye,
+  Lock,
   RotateCcw,
+  Settings,
   Undo2,
   Users,
   Volume2,
@@ -18,6 +20,7 @@ import {
 } from 'lucide-react';
 import { f4tSdk } from './free4talk/sdk';
 import {
+  FREESTYLE_TARGET_SCORE,
   GAME_META,
   teamOfSeat,
   type BannerNotice,
@@ -160,7 +163,27 @@ export default function App() {
   const [joinedRoom, setJoinedRoom] = useState<boolean>(false);
   const [soloDifficulty, setSoloDifficulty] = useState<BotDifficulty>('medium');
   const [rulesOpenFor, setRulesOpenFor] = useState<GameId | null>(null);
+  const [settingsMenuOpen, setSettingsMenuOpen] = useState<boolean>(false);
+  const settingsMenuRef = useRef<HTMLDivElement | null>(null);
   const [muted, setMuted] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!settingsMenuOpen) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      if (settingsMenuRef.current && !settingsMenuRef.current.contains(e.target as Node)) {
+        setSettingsMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSettingsMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [settingsMenuOpen]);
   const [banner, setBanner] = useState<BannerNotice | null>(null);
   const [seriesWins, setSeriesWins] = useState<[number, number]>([0, 0]);
   const [carromMatchScores, setCarromMatchScores] = useState<[number, number]>([0, 0]);
@@ -318,6 +341,7 @@ export default function App() {
         return s;
       }
       const practiceMode = !!options?.practiceMode;
+      const freestyleMode = !practiceMode && settings.carromMatchMode === 'freestyle';
       const breakBy: PlayerSlot = practiceMode
         ? 0
         : options?.breakBy ?? (Math.random() < 0.5 ? 0 : 1);
@@ -327,6 +351,7 @@ export default function App() {
         ...createCarromState(practiceMode ? 2 : settings.carromPlayerCount, {
           breakBy,
           practiceMode,
+          freestyleMode,
         }),
         matchScores: [nextScores[0], nextScores[1]],
         boardNumber: nextBoardNum,
@@ -339,6 +364,14 @@ export default function App() {
       setCarromState(s);
       if (practiceMode) {
         showBanner({ text: 'Practice Mode — shoot freely!', tone: 'gold' });
+      } else if (freestyleMode) {
+        showBanner({
+          text:
+            options?.breakBy !== undefined
+              ? `Freestyle B${nextBoardNum} · ${nextScores[0]}–${nextScores[1]} (to ${FREESTYLE_TARGET_SCORE})`
+              : `Freestyle! Red 50 · White 20 · Black 10 (to ${FREESTYLE_TARGET_SCORE})`,
+          tone: 'gold',
+        });
       } else {
         const winnerName = breakBy === 0 ? 'White' : 'Black';
         showBanner({
@@ -358,9 +391,15 @@ export default function App() {
     (
       scores: [number, number],
       boardNum: number,
-      boardWinner: PlayerSlot | 'draw' | null
+      boardWinner: PlayerSlot | 'draw' | null,
+      mode: 'match25' | 'single' | 'freestyle' = 'match25'
     ): PlayerSlot | 'draw' | null => {
       if (boardWinner === null) return null;
+      if (mode === 'freestyle') {
+        if (scores[0] >= FREESTYLE_TARGET_SCORE && scores[0] >= scores[1]) return 0;
+        if (scores[1] >= FREESTYLE_TARGET_SCORE) return 1;
+        return null;
+      }
       if (scores[0] >= 25) return 0;
       if (scores[1] >= 25) return 1;
       if (boardNum >= 8) {
@@ -400,12 +439,15 @@ export default function App() {
 
       if (
         curLobby.gameId === 'carrom' &&
-        curLobby.settings.carromMatchMode === 'match25' &&
+        (curLobby.settings.carromMatchMode === 'match25' ||
+          curLobby.settings.carromMatchMode === 'freestyle') &&
         curCarrom.winner !== null
       ) {
+        const mode = curLobby.settings.carromMatchMode;
         const curScores = carromMatchScoresRef.current;
         const curBoard = carromBoardNumberRef.current;
-        const matchDone = computeCarromMatchWinner(curScores, curBoard, curCarrom.winner) !== null;
+        const matchDone =
+          computeCarromMatchWinner(curScores, curBoard, curCarrom.winner, mode) !== null;
         if (!matchDone) {
           const nextBreakBy: PlayerSlot = curCarrom.breakBy === 0 ? 1 : 0;
           options = {
@@ -1747,7 +1789,11 @@ export default function App() {
       ];
       const curBoardNum = carromBoardNumberRef.current;
 
-      if (
+      if (resolved.freestyleMode && resolved.matchScores) {
+        nextScores = [resolved.matchScores[0], resolved.matchScores[1]];
+        carromMatchScoresRef.current = nextScores;
+        setCarromMatchScores(nextScores);
+      } else if (
         !resolved.practiceMode &&
         (resolved.winner === 0 || resolved.winner === 1) &&
         resolved.lastBoardBreakdown &&
@@ -1812,9 +1858,15 @@ export default function App() {
     activeGameId === 'carrom' &&
     lobby.settings.carromMatchMode === 'match25' &&
     !carromState.practiceMode;
+  const isCarromFreestyle =
+    activeGameId === 'carrom' &&
+    lobby.settings.carromMatchMode === 'freestyle' &&
+    !carromState.practiceMode;
 
-  const carromMatchWinner: PlayerSlot | 'draw' | null = isCarromMatch25
-    ? computeCarromMatchWinner(carromMatchScores, carromBoardNumber, carromState.winner)
+  const carromMatchWinner: PlayerSlot | 'draw' | null = isCarromFreestyle
+    ? computeCarromMatchWinner(carromMatchScores, carromBoardNumber, carromState.winner, 'freestyle')
+    : isCarromMatch25
+    ? computeCarromMatchWinner(carromMatchScores, carromBoardNumber, carromState.winner, 'match25')
     : null;
 
   const resultSummary =
@@ -1828,6 +1880,10 @@ export default function App() {
         : guti16State.winReason === 'captured_all'
         ? 'Captured all 16 opponent beads!'
         : 'Left the opponent with zero legal moves!'
+      : isCarromFreestyle
+      ? carromMatchWinner !== null
+        ? `${carromMatchWinner === 0 ? 'White' : 'Black'} reached ${carromMatchScores[carromMatchWinner === 0 ? 0 : 1]} pts to win Freestyle!`
+        : `Board ${carromBoardNumber} complete — ${carromMatchScores[0]}–${carromMatchScores[1]} (first to ${FREESTYLE_TARGET_SCORE}).`
       : carromMatchWinner !== null
       ? carromMatchWinner === 'draw'
         ? `8 boards complete — tied ${carromMatchScores[0]}–${carromMatchScores[1]}.`
@@ -2011,8 +2067,14 @@ export default function App() {
             className={`w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full shrink-0 ${coinDiscClass}`}
             aria-hidden="true"
           />
-          <span className="font-f4t text-[10px] sm:text-[11px] font-bold text-[#9fc0b2] tabular-nums leading-none whitespace-nowrap">
-            {pocketed}/9
+          <span
+            className={`font-f4t text-[10px] sm:text-[11px] font-bold tabular-nums leading-none whitespace-nowrap ${
+              carromState.freestyleMode ? 'text-[#f4e4bd]' : 'text-[#9fc0b2]'
+            }`}
+          >
+            {carromState.freestyleMode
+              ? `${carromMatchScores[team]}/${FREESTYLE_TARGET_SCORE}`
+              : `${pocketed}/9`}
           </span>
           {isTurn && turnTimerRunning && (
             <span
@@ -2257,7 +2319,7 @@ export default function App() {
           </div>
         )}
 
-        <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
           {isCarromLiveHud && lobby.spectatorIds.length > 0 && (
             <div
               className="hidden sm:flex items-center gap-1 h-7 px-1.5 rounded-md bg-[#11352c] border border-[#215245] text-[#9fc0b2] text-[10px] font-bold tabular-nums shrink-0"
@@ -2268,84 +2330,140 @@ export default function App() {
               {lobby.spectatorIds.length}
             </div>
           )}
-          {effectiveScreen === 'PLAYING' && activeGameId === 'carrom' && isHost && (
+
+          <div ref={settingsMenuRef} className="relative">
             <button
               type="button"
-              onClick={() => {
-                const nextAim = lobby.settings.carromAimGuideEnabled === false;
-                handleUpdateSettings({ carromAimGuideEnabled: nextAim });
-                showBanner({
-                  text: nextAim ? 'Aim guide enabled' : 'Aim guide disabled',
-                  tone: nextAim ? 'emerald' : 'gold',
-                });
-              }}
-              title={
-                lobby.settings.carromAimGuideEnabled !== false
-                  ? 'Turn off aim guide (Host)'
-                  : 'Turn on aim guide (Host)'
-              }
-              aria-label={
-                lobby.settings.carromAimGuideEnabled !== false
-                  ? 'Turn off aim guide'
-                  : 'Turn on aim guide'
-              }
-              className={`${
-                isCarromLiveHud ? 'w-6 h-6 sm:w-7 sm:h-7' : 'w-7 h-7'
-              } rounded-md border flex items-center justify-center cursor-pointer transition ${
-                lobby.settings.carromAimGuideEnabled !== false
-                  ? 'bg-[#11352c] border-[#215245] text-[#34c77b] hover:border-[#e8b838]'
-                  : 'bg-[#441b19] border-[#7c302c] text-[#fca5a5] hover:border-[#ef4444]'
+              onClick={() => setSettingsMenuOpen((prev) => !prev)}
+              aria-expanded={settingsMenuOpen}
+              aria-haspopup="menu"
+              aria-label="Open settings menu"
+              title="Settings"
+              className={`w-7 h-7 rounded-md border flex items-center justify-center cursor-pointer transition ${
+                settingsMenuOpen
+                  ? 'bg-[#194a3c] border-[#e8b838] text-[#e8b838]'
+                  : 'bg-[#11352c] border-[#215245] text-[#d6e4dc] hover:text-[#f4f1e8] hover:border-[#3c836e]'
               }`}
             >
-              <Crosshair className="w-3.5 h-3.5" />
+              <Settings className="w-3.5 h-3.5" />
             </button>
-          )}
-          {effectiveScreen === 'PLAYING' && activeGameId === 'carrom' && !carromState.practiceMode && isHost && (
-            <button
-              type="button"
-              onClick={handleRematch}
-              title="Restart match"
-              className={`${
-                isCarromLiveHud ? 'w-6 h-6 sm:w-7 sm:h-7' : 'w-7 h-7'
-              } rounded-md bg-[#11352c] border border-[#215245] text-[#d6e4dc] hover:text-[#e8b838] hover:border-[#e8b838] flex items-center justify-center cursor-pointer`}
-              aria-label="Restart match"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() =>
-              setRulesOpenFor(effectiveScreen === 'TITLE' ? selectedTitleGame : activeGameId)
-            }
-            className={`${
-              isCarromLiveHud ? 'h-6 sm:h-7' : 'h-7'
-            } rounded-md bg-[#11352c] border border-[#215245] text-[#d6e4dc] hover:text-[#f4f1e8] hover:bg-[#18463a] text-[11px] font-semibold whitespace-nowrap inline-flex items-center justify-center gap-1 cursor-pointer ${
-              effectiveScreen === 'PLAYING'
-                ? isCarromLiveHud
-                  ? 'w-6 sm:w-7 px-0'
-                  : 'w-7 px-0'
-                : 'px-2'
-            }`}
-            aria-label="Open game rules"
-            title="Rules"
-          >
-            <BookOpen className="w-3.5 h-3.5" />
-            {effectiveScreen !== 'PLAYING' && (
-              <span className="hidden sm:inline">Rules</span>
+
+            {settingsMenuOpen && (
+              <div
+                role="menu"
+                className="fade-in-slide absolute right-0 top-[calc(100%+6px)] w-52 z-50 rounded-xl border border-[#24594a] bg-[#0b2620]/98 backdrop-blur-md shadow-[0_16px_38px_rgba(0,0,0,0.62)] p-1.5 flex flex-col gap-1"
+              >
+                {effectiveScreen === 'PLAYING' && activeGameId === 'carrom' && (
+                  <>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={!isHost}
+                      onClick={() => {
+                        if (!isHost) return;
+                        const nextAim = lobby.settings.carromAimGuideEnabled === false;
+                        handleUpdateSettings({ carromAimGuideEnabled: nextAim });
+                        showBanner({
+                          text: nextAim ? 'Aim guide enabled' : 'Aim guide disabled',
+                          tone: nextAim ? 'emerald' : 'gold',
+                        });
+                      }}
+                      title={
+                        isHost
+                          ? 'Toggle aim guide for everyone'
+                          : 'Only the host can toggle the aim guide'
+                      }
+                      className={`w-full px-2.5 py-2 rounded-lg text-[12px] font-semibold flex items-center justify-between gap-2 transition ${
+                        isHost
+                          ? 'hover:bg-[#154236] text-[#f4f1e8] cursor-pointer'
+                          : 'text-[#8cb2a4] opacity-70 cursor-not-allowed'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        <Crosshair
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            lobby.settings.carromAimGuideEnabled !== false
+                              ? 'text-[#34c77b]'
+                              : 'text-[#f87171]'
+                          }`}
+                        />
+                        <span className="truncate">Aim Guide</span>
+                        {!isHost && (
+                          <Lock className="w-3 h-3 text-[#7fa496] shrink-0" aria-label="Host only" />
+                        )}
+                      </span>
+                      <span
+                        className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded leading-none border shrink-0 ${
+                          lobby.settings.carromAimGuideEnabled !== false
+                            ? 'bg-[#0e3828] border-[#34c77b] text-[#bbf7d0]'
+                            : 'bg-[#441b19] border-[#dc2626] text-[#fecaca]'
+                        }`}
+                      >
+                        {lobby.settings.carromAimGuideEnabled !== false ? 'ON' : 'OFF'}
+                      </span>
+                    </button>
+
+                    {!carromState.practiceMode && isHost && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setSettingsMenuOpen(false);
+                          handleRematch();
+                        }}
+                        className="w-full px-2.5 py-2 rounded-lg text-[12px] font-semibold text-[#f4f1e8] hover:bg-[#154236] flex items-center gap-2 cursor-pointer transition"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5 text-[#e8b838] shrink-0" />
+                        <span>Restart Match</span>
+                      </button>
+                    )}
+
+                    <div className="h-px bg-[#1e4d40] my-0.5" role="separator" />
+                  </>
+                )}
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setSettingsMenuOpen(false);
+                    setRulesOpenFor(
+                      effectiveScreen === 'TITLE' ? selectedTitleGame : activeGameId
+                    );
+                  }}
+                  className="w-full px-2.5 py-2 rounded-lg text-[12px] font-semibold text-[#f4f1e8] hover:bg-[#154236] flex items-center gap-2 cursor-pointer transition"
+                >
+                  <BookOpen className="w-3.5 h-3.5 text-[#9fc0b2] shrink-0" />
+                  <span>Rules</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => setMuted(sound.toggleMute())}
+                  className="w-full px-2.5 py-2 rounded-lg text-[12px] font-semibold text-[#f4f1e8] hover:bg-[#154236] flex items-center justify-between gap-2 cursor-pointer transition"
+                >
+                  <span className="flex items-center gap-2">
+                    {muted ? (
+                      <VolumeX className="w-3.5 h-3.5 text-[#f87171] shrink-0" />
+                    ) : (
+                      <Volume2 className="w-3.5 h-3.5 text-[#34c77b] shrink-0" />
+                    )}
+                    <span>Sound</span>
+                  </span>
+                  <span
+                    className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded leading-none border shrink-0 ${
+                      muted
+                        ? 'bg-[#441b19] border-[#dc2626] text-[#fecaca]'
+                        : 'bg-[#0e3828] border-[#34c77b] text-[#bbf7d0]'
+                    }`}
+                  >
+                    {muted ? 'OFF' : 'ON'}
+                  </span>
+                </button>
+              </div>
             )}
-          </button>
-          <button
-            type="button"
-            onClick={() => setMuted(sound.toggleMute())}
-            className={`${
-              isCarromLiveHud ? 'w-6 h-6 sm:w-7 sm:h-7' : 'w-7 h-7'
-            } rounded-md bg-[#11352c] border border-[#215245] text-[#d6e4dc] hover:text-[#f4f1e8] hover:bg-[#18463a] flex items-center justify-center cursor-pointer`}
-            aria-label={muted ? 'Unmute sound' : 'Mute sound'}
-            title={muted ? 'Unmute' : 'Mute'}
-          >
-            {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-          </button>
+          </div>
         </div>
       </header>
 

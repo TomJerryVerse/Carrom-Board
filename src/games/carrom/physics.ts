@@ -1,4 +1,13 @@
-import { teamOfSeat, type CarromCoin, type CarromState, type PlayerSlot, type QueenStatus, type SeatIndex } from '../../types/game';
+import {
+  FREESTYLE_POINTS,
+  FREESTYLE_TARGET_SCORE,
+  teamOfSeat,
+  type CarromCoin,
+  type CarromState,
+  type PlayerSlot,
+  type QueenStatus,
+  type SeatIndex,
+} from '../../types/game';
 
 export const BOARD_SIZE = 700;
 export const FRAME = 42;
@@ -178,7 +187,7 @@ export function createInitialCoins(): CarromCoin[] {
 
 export function createCarromState(
   playerCount: 2 | 4 = 2,
-  options?: { breakBy?: PlayerSlot; practiceMode?: boolean }
+  options?: { breakBy?: PlayerSlot; practiceMode?: boolean; freestyleMode?: boolean }
 ): CarromState {
   const coins = createInitialCoins();
   const breakBy: PlayerSlot = options?.practiceMode ? 0 : options?.breakBy ?? 0;
@@ -211,6 +220,7 @@ export function createCarromState(
     isBreakShot: !options?.practiceMode,
     breakBy,
     practiceMode: !!options?.practiceMode,
+    freestyleMode: !!options?.freestyleMode && !options?.practiceMode,
     lastBoardBreakdown: null,
   };
 }
@@ -554,6 +564,176 @@ export function resolveCarromShotEnd(
     state.shotCount += 1;
     state.phase = 'aim';
     state.striker = { x: nextPos.x, y: nextPos.y, vx: 0, vy: 0, pocketed: false };
+    return state;
+  }
+
+  // Freestyle Mode: pocket any coin! Red Queen = 50 (cover with any coin), White = 20, Black = 10.
+  // Striker foul = -10 pts & return 1 coin (black first, else white). First to 250 wins!
+  if (state.freestyleMode) {
+    const shooter = state.turn;
+    const opp: PlayerSlot = shooter === 0 ? 1 : 0;
+    const dueCount: [number, number] = state.dueCount ? [state.dueCount[0], state.dueCount[1]] : [0, 0];
+    const scores: [number, number] = currentMatchScores
+      ? [currentMatchScores[0], currentMatchScores[1]]
+      : state.matchScores
+      ? [state.matchScores[0], state.matchScores[1]]
+      : [0, 0];
+
+    const pocketedWhiteShot = telemetry.pocketedIds.filter((id) => id.startsWith('w')).length;
+    const pocketedBlackShot = telemetry.pocketedIds.filter((id) => id.startsWith('b')).length;
+    const pocketedAnyCoin = pocketedWhiteShot + pocketedBlackShot;
+    const coinShotPts =
+      pocketedWhiteShot * FREESTYLE_POINTS.white +
+      pocketedBlackShot * FREESTYLE_POINTS.black;
+
+    let queenStatus: QueenStatus = state.queenStatus;
+    const wasPendingMine =
+      (shooter === 0 && queenStatus === 'pending_0') ||
+      (shooter === 1 && queenStatus === 'pending_1');
+
+    let keepTurn = false;
+    let eventText = '';
+    let eventTone: 'neutral' | 'good' | 'bad' | 'queen' = 'neutral';
+    let gained = 0;
+
+    if (telemetry.pocketedStriker) {
+      state.foulCount[shooter] += 1;
+      dueCount[shooter] += 1;
+      if (telemetry.pocketedQueen || wasPendingMine) {
+        returnCoinToBoard(state.coins, 'queen');
+        queenStatus = 'on_board';
+      }
+      // Return a pocketed black coin first (else white) for the foul
+      let repaid = false;
+      while (dueCount[shooter] > 0) {
+        const returned =
+          returnCoinToBoard(state.coins, 'black') ||
+          returnCoinToBoard(state.coins, 'white');
+        if (!returned) break;
+        dueCount[shooter] -= 1;
+        repaid = true;
+      }
+      // Deduct 10 pts on foul (clamped at 0)
+      const penalty = Math.min(scores[shooter], 10);
+      scores[shooter] -= penalty;
+      // Still award any non-queen coins legitimately potted? In freestyle foul forfeits turn and gives penalty.
+      keepTurn = false;
+      eventTone = 'bad';
+      eventText = repaid
+        ? penalty > 0
+          ? `Foul! −${penalty} pts & coin returned`
+          : 'Foul! Striker potted — coin returned'
+        : penalty > 0
+        ? `Foul! Striker potted (−${penalty} pts)`
+        : 'Foul! Striker potted — turn passes';
+    } else if (telemetry.pocketedQueen) {
+      if (pocketedAnyCoin > 0) {
+        queenStatus = shooter === 0 ? 'covered_0' : 'covered_1';
+        gained = coinShotPts + FREESTYLE_POINTS.queen;
+        scores[shooter] += gained;
+        keepTurn = true;
+        eventText = `Queen covered! +${gained} pts`;
+        eventTone = 'queen';
+      } else {
+        queenStatus = shooter === 0 ? 'pending_0' : 'pending_1';
+        keepTurn = true;
+        eventText = 'Queen potted! Cover with any coin for +50';
+        eventTone = 'queen';
+      }
+    } else if (wasPendingMine) {
+      if (pocketedAnyCoin > 0) {
+        queenStatus = shooter === 0 ? 'covered_0' : 'covered_1';
+        gained = coinShotPts + FREESTYLE_POINTS.queen;
+        scores[shooter] += gained;
+        keepTurn = true;
+        eventText = `Queen covered! +${gained} pts`;
+        eventTone = 'queen';
+      } else {
+        returnCoinToBoard(state.coins, 'queen');
+        queenStatus = 'on_board';
+        keepTurn = false;
+        eventText = 'Cover missed — Queen returned to center';
+        eventTone = 'bad';
+      }
+    } else if (pocketedAnyCoin > 0) {
+      gained = coinShotPts;
+      scores[shooter] += gained;
+      keepTurn = true;
+      eventText = `+${gained} pts — shoot again!`;
+      eventTone = 'good';
+    }
+
+    const whitePocketed = state.coins.filter((c) => c.color === 'white' && c.pocketed).length;
+    const blackPocketed = state.coins.filter((c) => c.color === 'black' && c.pocketed).length;
+    const remainingCoins = state.coins.filter((c) => !c.pocketed).length;
+    const boardCleared = remainingCoins === 0;
+
+    let winner: PlayerSlot | 'draw' | null = null;
+    let winReason: 'cleared' | null = null;
+
+    if (scores[0] >= FREESTYLE_TARGET_SCORE && scores[0] >= scores[1]) {
+      winner = 0;
+      winReason = 'cleared';
+      eventText = `Team White reaches ${scores[0]} pts — WINS!`;
+      eventTone = 'good';
+    } else if (scores[1] >= FREESTYLE_TARGET_SCORE) {
+      winner = 1;
+      winReason = 'cleared';
+      eventText = `Team Black reaches ${scores[1]} pts — WINS!`;
+      eventTone = 'good';
+    } else if (boardCleared) {
+      // Board cleared before anyone reached 250 → lead team takes board, next board continues cumulative score
+      winner = scores[0] > scores[1] ? 0 : scores[1] > scores[0] ? 1 : 'draw';
+      winReason = 'cleared';
+      eventText =
+        winner === 'draw'
+          ? `Board cleared — tied ${scores[0]}–${scores[1]}! Next board`
+          : `Board cleared — ${winner === 0 ? 'White' : 'Black'} leads ${scores[0]}–${scores[1]}`;
+      eventTone = 'good';
+    }
+
+    const playerCount: 2 | 4 = state.playerCount ?? 2;
+    const activeSeat: SeatIndex = state.activeSeat ?? shooter;
+    const nextSeat: SeatIndex =
+      winner !== null || keepTurn
+        ? activeSeat
+        : (((activeSeat + 1) % playerCount) as SeatIndex);
+    const nextTurn: PlayerSlot =
+      winner !== null ? shooter : keepTurn ? shooter : playerCount === 4 ? teamOfSeat(nextSeat) : opp;
+    const nextSide = sideForSeat(nextSeat, playerCount);
+    const nextPos = findClosestClearBaselinePos(0.5, nextSide, state.coins);
+
+    state.queenStatus = queenStatus;
+    state.pocketedWhite = whitePocketed;
+    state.pocketedBlack = blackPocketed;
+    state.turn = nextTurn;
+    state.playerCount = playerCount;
+    state.activeSeat = nextSeat;
+    state.phase = winner !== null ? 'gameover' : 'aim';
+    state.winner = winner;
+    state.winReason = winReason;
+    state.dueCount = dueCount;
+    state.isBreakShot = false;
+    state.matchScores = [scores[0], scores[1]];
+    state.lastBoardBreakdown = null;
+    state.shotCount += 1;
+    state.striker = {
+      x: nextPos.x,
+      y: nextPos.y,
+      vx: 0,
+      vy: 0,
+      pocketed: false,
+    };
+
+    if (eventText) {
+      state.lastEvent = {
+        text: eventText,
+        player: shooter,
+        tone: eventTone,
+        id: Date.now() + state.shotCount,
+      };
+    }
+
     return state;
   }
 

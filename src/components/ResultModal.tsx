@@ -12,7 +12,7 @@ interface ResultModalProps {
   inFree4Talk: boolean;
   canRematch: boolean;
   seriesScore?: [number, number];
-  carromMatchMode?: 'match25' | 'single';
+  carromMatchMode?: 'match25' | 'single' | 'freestyle';
   carromMatchScores?: [number, number];
   carromBoardNumber?: number;
   carromBoardBreakdown?: CarromState['lastBoardBreakdown'];
@@ -59,8 +59,10 @@ export const ResultModal: React.FC<ResultModalProps> = ({
   onBackToLobby,
 }) => {
   const isCarromMatch25 = gameId === 'carrom' && carromMatchMode === 'match25';
+  const isCarromFreestyle = gameId === 'carrom' && carromMatchMode === 'freestyle';
+  const isMultiBoardCarrom = isCarromMatch25 || isCarromFreestyle;
   const matchDecided =
-    isCarromMatch25 && carromMatchWinner !== null && carromMatchWinner !== undefined;
+    isMultiBoardCarrom && carromMatchWinner !== null && carromMatchWinner !== undefined;
   const displayWinner: PlayerSlot | 'draw' = matchDecided ? carromMatchWinner! : winner;
   const winningSeat = displayWinner === 'draw' ? null : seats[displayWinner];
   const isTeamMode = gameId === 'carrom' && seats.length === 4;
@@ -75,7 +77,7 @@ export const ResultModal: React.FC<ResultModalProps> = ({
       ? [winningSeat]
       : [];
   const effectiveRematchLabel =
-    rematchLabel ?? (isCarromMatch25 && !matchDecided ? 'Next Board' : 'Play Again');
+    rematchLabel ?? (isMultiBoardCarrom && !matchDecided ? 'Next Board' : 'Play Again');
 
   return (
     <div
@@ -123,7 +125,11 @@ export const ResultModal: React.FC<ResultModalProps> = ({
 
         <div className="font-f4t text-xs font-semibold text-[#b4cabf]">
           {GAME_META[gameId].title} ·{' '}
-          {isCarromMatch25
+          {isCarromFreestyle
+            ? matchDecided
+              ? 'Freestyle Complete'
+              : `Freestyle · Board ${carromBoardNumber ?? 1}`
+            : isCarromMatch25
             ? matchDecided
               ? 'Match Complete'
               : `Board ${carromBoardNumber ?? 1} of 8`
@@ -227,7 +233,11 @@ export const ResultModal: React.FC<ResultModalProps> = ({
           </div>
         )}
 
-        {isCarromMatch25 && carromMatchScores ? (
+        {isCarromFreestyle && carromMatchScores ? (
+          <div className="font-f4t text-xs font-bold text-[#e8b838] bg-[#0b2720] border border-[#24594a] px-3 py-1 rounded-lg tabular-nums">
+            Board {carromBoardNumber ?? 1} · Freestyle {carromMatchScores[0]} – {carromMatchScores[1]} (to 250)
+          </div>
+        ) : isCarromMatch25 && carromMatchScores ? (
           <div className="font-f4t text-xs font-bold text-[#e8b838] bg-[#0b2720] border border-[#24594a] px-3 py-1 rounded-lg tabular-nums">
             Board {carromBoardNumber ?? 1}/8 · Match {carromMatchScores[0]} – {carromMatchScores[1]} (to 25)
           </div>

@@ -25,7 +25,7 @@ export interface RoomSettings {
   guti16ForcedCapture: boolean;
   carromFlipView: boolean;
   carromPlayerCount: 2 | 4;
-  carromMatchMode: 'match25' | 'single';
+  carromMatchMode: 'match25' | 'single' | 'freestyle';
   carromAimGuideEnabled?: boolean;
   turnTimerEnabled: boolean;
   botDifficulty: BotDifficulty;
@@ -127,8 +127,9 @@ export interface CarromState {
   isBreakShot?: boolean; // First shot of board
   breakBy?: PlayerSlot; // Toss winner who broke first
   practiceMode?: boolean; // Solo free-practice (no turn switching)
-  matchScores?: [number, number]; // Cumulative official match points (to 25)
-  boardNumber?: number; // Current board number in match (1..8)
+  freestyleMode?: boolean; // Freestyle scoring: Red 50, White 20, Black 10, first to 250 wins
+  matchScores?: [number, number]; // Cumulative match points (to 25 in official, to 250 in freestyle)
+  boardNumber?: number; // Current board number in match
   lastBoardBreakdown?: {
     winner: PlayerSlot;
     coinPoints: number;
@@ -137,6 +138,13 @@ export interface CarromState {
     totalPoints: number;
   } | null;
 }
+
+export const FREESTYLE_TARGET_SCORE = 250;
+export const FREESTYLE_POINTS = {
+  queen: 50,
+  white: 20,
+  black: 10,
+} as const;
 
 export interface BannerNotice {
   id: number;
@@ -217,6 +225,7 @@ export const GAME_META: Record<
       'Foul & Due: pocketing the striker incurs a Foul (+1 Due). One pocketed coin returns to center immediately, or as soon as you next pocket one.',
       'Cannot win while Queen is undecided or while you owe a Due coin.',
       'Scoring (25 pts or 8 boards): winner earns 1 pt per opponent coin left on board + 3 bonus pts for covering the Queen (if score is below 21).',
+      'Freestyle Mode: pocket any coin — Red Queen 50 pts (cover with any coin), White 20 pts, Black 10 pts. Striker foul: −10 pts & return 1 coin. First to 250 pts wins!',
       '4-Player Team Mode: partners sit opposite each other (White: Bottom & Top, Black: Right & Left) and rotate clockwise.',
     ],
   },

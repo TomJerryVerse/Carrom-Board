@@ -57,8 +57,10 @@ export function chooseCarromBotShot(
   const myRemaining = state.coins.filter((c) => !c.pocketed && c.color === myColor);
   const queen = state.coins.find((c) => c.color === 'queen' && !c.pocketed);
 
-  // Prioritize Queen when board allows & not blocked; otherwise own coins
-  const targets = needCoverQueen
+  // In Freestyle mode, any coin scores! Prioritize Red Queen (50) and White (20).
+  const targets = state.freestyleMode
+    ? state.coins.filter((c) => !c.pocketed && !(needCoverQueen && c.color === 'queen'))
+    : needCoverQueen
     ? myRemaining
     : queen && myRemaining.length <= 2
     ? [queen, ...myRemaining]
@@ -117,11 +119,20 @@ export function chooseCarromBotShot(
         }
 
         // Strongly avoid shooting toward own side if it could scratch easily
+        const valueBonus = state.freestyleMode
+          ? target.color === 'queen'
+            ? 55
+            : target.color === 'white'
+            ? 24
+            : 0
+          : target.color === 'queen'
+          ? 28
+          : 0;
         let score =
           dot * 120 -
           pDist * 0.14 -
           sDist * 0.08 +
-          (target.color === 'queen' ? 28 : 0);
+          valueBonus;
 
         // Prefer forward shots away from bot's own baseline
         if (side === 'south' && suy < -0.2) score += 20;
