@@ -568,7 +568,7 @@ export function resolveCarromShotEnd(
   }
 
   // Freestyle Mode: pocket any coin! Red Queen = 50 (cover with any coin), White = 20, Black = 10.
-  // Striker foul = -10 pts & return 1 coin (black first, else white). First to 250 wins!
+  // Striker foul = -10 pts & return 1 coin (black first, else white). First to 180 wins!
   if (state.freestyleMode) {
     const shooter = state.turn;
     const opp: PlayerSlot = shooter === 0 ? 1 : 0;
@@ -682,7 +682,7 @@ export function resolveCarromShotEnd(
       eventText = `Team Black reaches ${scores[1]} pts — WINS!`;
       eventTone = 'good';
     } else if (boardCleared) {
-      // Board cleared before anyone reached 250 → lead team takes board, next board continues cumulative score
+      // Board cleared before anyone reached 180 → lead team takes board, next board continues cumulative score
       winner = scores[0] > scores[1] ? 0 : scores[1] > scores[0] ? 1 : 'draw';
       winReason = 'cleared';
       eventText =

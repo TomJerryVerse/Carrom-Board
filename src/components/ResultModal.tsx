@@ -1,7 +1,7 @@
 import React from 'react';
 import { RotateCcw, Trophy } from 'lucide-react';
 import type { CarromState, GameId, PlayerSlot, SeatInfo } from '../types/game';
-import { GAME_META } from '../types/game';
+import { FREESTYLE_TARGET_SCORE, GAME_META } from '../types/game';
 import { F4TAvatar, F4TName } from './F4TIdentity';
 
 interface ResultModalProps {
@@ -235,7 +235,7 @@ export const ResultModal: React.FC<ResultModalProps> = ({
 
         {isCarromFreestyle && carromMatchScores ? (
           <div className="font-f4t text-xs font-bold text-[#e8b838] bg-[#0b2720] border border-[#24594a] px-3 py-1 rounded-lg tabular-nums">
-            Board {carromBoardNumber ?? 1} · Freestyle {carromMatchScores[0]} – {carromMatchScores[1]} (to 250)
+            Board {carromBoardNumber ?? 1} · Freestyle {carromMatchScores[0]} – {carromMatchScores[1]} (to {FREESTYLE_TARGET_SCORE})
           </div>
         ) : isCarromMatch25 && carromMatchScores ? (
           <div className="font-f4t text-xs font-bold text-[#e8b838] bg-[#0b2720] border border-[#24594a] px-3 py-1 rounded-lg tabular-nums">
